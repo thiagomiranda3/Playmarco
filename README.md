@@ -90,6 +90,9 @@ The workflow creates the GitHub release with the changelog section as its notes,
 platform and attaches the packages. If one platform's runner fails, re-run that job from the
 Actions page and its packages are added to the same release.
 
+GitHub's macOS runners are sometimes unavailable. `scripts/publish-mac.sh v1.2.3` builds the macOS
+packages on a local Mac and attaches them to the release instead.
+
 ## Adding a language
 
 Every file in `locales/` is one language. Copy `en.json`, translate the values, set `_name` to the

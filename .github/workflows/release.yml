@@ -50,9 +50,8 @@ jobs:
               --title "Playmarco ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
           fi
 
-  # Builds run third-party code (npm packages), so they only get read access
-  # and hand their packages over as workflow artifacts.
-  build:
+  # One independent build-and-publish chain per platform (see platform.yml).
+  platform:
     needs: release
     strategy:
       fail-fast: false
@@ -64,50 +63,9 @@ jobs:
             target: --linux
           - os: windows-latest
             target: --win
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - name: Build packages
-        run: npx electron-builder ${{ matrix.target }} --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - uses: actions/upload-artifact@v7
-        with:
-          name: packages-${{ matrix.os }}
-          if-no-files-found: error
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.AppImage
-            dist/*.tar.gz
-            dist/*.exe
-
-  # One publish job per platform: it only downloads that platform's packages
-  # and attaches them to the release, without running any project code.
-  publish:
-    needs: build
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ubuntu-latest
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: packages-${{ matrix.os }}
-          path: packages
-      - name: Upload packages to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --clobber
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
