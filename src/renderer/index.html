@@ -46,11 +46,27 @@
             <input id="query" type="text" spellcheck="false" data-i18n-ph="lib.search" />
             <button class="plain clear" data-icon="xcircle" hidden></button>
           </label>
+<div class="row filters">
+            <select class="f-type">
+              <option value="game" data-i18n="lib.type.game"></option>
+              <option value="demo" data-i18n="lib.type.demo"></option>
+              <option value="mod" data-i18n="lib.type.mod"></option>
+              <option value="other" data-i18n="lib.type.other"></option>
+              <option value="all" data-i18n="lib.type.all"></option>
+            </select>
+            <label class="check small" data-i18n-title="lib.ownedHelp">
+              <input class="f-owned" type="checkbox" /> <span data-i18n="lib.owned"></span>
+            </label>
+            <span class="spinner f-busy" hidden></span>
+          </div>
           <div class="columns muted">
             <span data-i18n="lib.colGame"></span>
             <span data-i18n="lib.colTime"></span>
           </div>
-          <div id="libEmpty" class="empty muted" data-i18n="lib.empty" hidden></div>
+          <div id="libEmpty" class="empty muted" hidden>
+            <span data-i18n="lib.empty"></span>
+            <button id="libAdd" class="native" data-i18n-title="lib.addHelp" hidden></button>
+          </div>
           <div id="libList" class="list"></div>
         </div>
         <aside class="goals">
@@ -88,7 +104,23 @@
             <input id="gameQuery" type="text" spellcheck="false" data-i18n-ph="t.searchGame" />
             <button class="plain clear" data-icon="xcircle" hidden></button>
           </label>
-          <div id="gameEmpty" class="muted" data-i18n="t.noGame" hidden></div>
+<div class="row filters">
+          <select class="f-type">
+            <option value="game" data-i18n="lib.type.game"></option>
+            <option value="demo" data-i18n="lib.type.demo"></option>
+            <option value="mod" data-i18n="lib.type.mod"></option>
+            <option value="other" data-i18n="lib.type.other"></option>
+            <option value="all" data-i18n="lib.type.all"></option>
+          </select>
+          <label class="check small" data-i18n-title="lib.ownedHelp">
+            <input class="f-owned" type="checkbox" /> <span data-i18n="lib.owned"></span>
+          </label>
+          <span class="spinner f-busy" hidden></span>
+        </div>
+          <div id="gameEmpty" class="empty muted" hidden>
+            <span data-i18n="t.noGame"></span>
+            <button id="gameAdd" class="native" data-i18n-title="lib.addHelp" hidden></button>
+          </div>
           <div id="gameList" class="list"></div>
         </aside>
         <div id="pick" class="empty details">
@@ -114,24 +146,51 @@
             <span class="muted mid" data-i18n="t.noLocalText"></span>
           </div>
           <div id="awardBody" class="body">
-            <div class="progress"><div id="awardProgress"></div></div>
-            <label class="search">
-              <span data-icon="search"></span>
-              <input id="awardQuery" type="text" spellcheck="false" data-i18n-ph="t.search" />
-              <button class="plain clear" data-icon="xcircle" hidden></button>
-            </label>
+            <div class="progress" id="awardBar"><div id="awardProgress"></div></div>
             <div class="row">
-              <div class="segmented" id="filters">
-                <button data-value="0" data-i18n="t.all"></button>
-                <button data-value="1" data-i18n="t.pending"></button>
-                <button data-value="2" data-i18n="t.earnedTab"></button>
-                <button data-value="3" id="filterSelection"></button>
+              <div class="segmented" id="subtabs">
+                <button data-value="0" id="subAwards"></button>
+                <button data-value="1" id="subStats"></button>
               </div>
-              <span class="grow"></span>
-              <label class="check small"><input id="reveal" type="checkbox" /> <span data-i18n="t.reveal"></span></label>
             </div>
-            <div id="awardEmpty" class="empty muted" data-i18n="t.emptyFilter" hidden></div>
-            <div id="awardList" class="list"></div>
+            <div id="awardPane" class="body">
+              <label class="search">
+                <span data-icon="search"></span>
+                <input id="awardQuery" type="text" spellcheck="false" data-i18n-ph="t.search" />
+                <button class="plain clear" data-icon="xcircle" hidden></button>
+              </label>
+              <div class="row">
+                <div class="segmented" id="filters">
+                  <button data-value="0" data-i18n="t.all"></button>
+                  <button data-value="1" data-i18n="t.pending"></button>
+                  <button data-value="2" data-i18n="t.earnedTab"></button>
+                  <button data-value="3" id="filterSelection"></button>
+                </div>
+                <span class="grow"></span>
+                <label class="check small"><input id="reveal" type="checkbox" /> <span data-i18n="t.reveal"></span></label>
+              </div>
+              <div class="row" id="bulk" data-i18n-title="t.bulkHelp">
+                <button class="native" data-mode="unlock" data-i18n="t.unlockAll"></button>
+                <button class="native" data-mode="lock" data-i18n="t.lockAll"></button>
+                <button class="native" data-mode="invert" data-i18n="t.invertAll"></button>
+              </div>
+              <div id="awardEmpty" class="empty muted" data-i18n="t.emptyFilter" hidden></div>
+              <div id="awardList" class="list"></div>
+            </div>
+            <div id="statPane" class="body" hidden>
+              <label class="check small wrap"><input id="statsEnable" type="checkbox" /> <span data-i18n="s.enable"></span></label>
+              <div class="columns stat-cols muted">
+                <span data-i18n="s.colName"></span>
+                <span data-i18n="s.colValue"></span>
+                <span data-i18n="s.colExtra"></span>
+              </div>
+              <div id="statEmpty" class="empty muted" data-i18n="s.empty" hidden></div>
+              <div id="statList" class="list"></div>
+              <div class="row">
+                <span class="grow"></span>
+                <button id="resetBtn" class="native danger" data-i18n="s.reset"></button>
+              </div>
+            </div>
           </div>
           <div class="rule"></div>
           <div id="notice" class="small" hidden></div>
@@ -139,7 +198,7 @@
             <span id="selCount" class="muted"></span>
             <button id="clearSel" class="link" data-i18n="t.clear" hidden></button>
             <span class="grow"></span>
-            <button id="addBtn" class="primary"><span data-icon="plus"></span><span id="addText"></span></button>
+            <button id="addBtn" class="primary"><span data-icon="check"></span><span data-i18n="t.store"></span></button>
           </div>
         </div>
       </div>
@@ -154,6 +213,19 @@
         <span class="grow"></span>
         <button id="reviewCancel" class="native" data-i18n="confirm.cancel"></button>
         <button id="reviewSend" class="native accent" data-i18n="confirm.send"></button>
+      </div>
+    </dialog>
+
+    <dialog id="resetDialog">
+      <h2 data-i18n="reset.title"></h2>
+      <div id="resetGame" class="mint strong"></div>
+      <p class="muted" data-i18n="reset.warning"></p>
+      <label class="check"><input id="resetAch" type="checkbox" /> <span data-i18n="reset.achievements"></span></label>
+      <label class="check"><input id="resetSure" type="checkbox" /> <span data-i18n="reset.sure"></span></label>
+      <div class="row">
+        <span class="grow"></span>
+        <button id="resetCancel" class="native" data-i18n="confirm.cancel"></button>
+        <button id="resetConfirm" class="native danger solid" data-i18n="reset.confirm"></button>
       </div>
     </dialog>
 

@@ -1,6 +1,6 @@
 'use strict';
 // Playmarco • processo principal (Electron). macOS, Linux e Windows.
-const { app, BrowserWindow, Menu, ipcMain, protocol, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, protocol, nativeImage, net, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const steam = require('./core/steam');
@@ -72,44 +72,80 @@ function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
 
-// ---- Imagens do cache da Steam ----
+// ---- Imagens: cache local da Steam e, na falta, a CDN pública da Steam ----
+const CDN = 'https://cdn.steamstatic.com';
+let imageDir = null;
+
+// Baixa uma imagem da CDN uma única vez e a guarda na pasta de dados do app.
+async function download(url, file) {
+  try {
+    return fs.readFileSync(file);
+  } catch {}
+  try {
+    const response = await net.fetch(url, { redirect: 'follow' });
+    if (!response.ok) return null;
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.length < 100 || data.length > 4 << 20) return null;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function thumbnail(source) {
+  const img = Buffer.isBuffer(source) ? nativeImage.createFromBuffer(source) : nativeImage.createFromPath(source);
+  if (img.isEmpty()) return null;
+  const size = img.getSize();
+  const scale = Math.min(1, 128 / Math.max(size.width, size.height));
+  return img.resize({ width: Math.max(1, Math.round(size.width * scale)), quality: 'good' }).toJPEG(86);
+}
+
 const covers = new Map();
-function cover(id) {
+async function cover(id) {
   if (covers.has(id)) return covers.get(id);
   let data = null;
   const file = steam.coverFile(id);
-  if (file) {
-    const img = nativeImage.createFromPath(file);
-    if (!img.isEmpty()) {
-      const size = img.getSize();
-      const scale = Math.min(1, 128 / Math.max(size.width, size.height));
-      data = img
-        .resize({ width: Math.max(1, Math.round(size.width * scale)), quality: 'good' })
-        .toJPEG(86);
-    }
+  if (file) data = thumbnail(file);
+  if (!data) {
+    const remote = await download(
+      `${CDN}/steam/apps/${id}/header.jpg`,
+      path.join(imageDir, 'covers', `${id}.jpg`)
+    );
+    if (remote) data = thumbnail(remote);
   }
-  if (covers.size >= 220) covers.delete(covers.keys().next().value);
+  if (covers.size >= 400) covers.delete(covers.keys().next().value);
   covers.set(id, data);
   return data;
 }
+
+async function badge(app, name) {
+  const id = steam.toID(app);
+  if (id === null || !/^[0-9a-f]{40}\.(jpg|png)$/i.test(name)) return null;
+  const local = steam.badgeFile(id, name);
+  if (local) return fs.readFileSync(local);
+  return download(
+    `${CDN}/steamcommunity/public/images/apps/${id}/${name}`,
+    path.join(imageDir, 'badges', String(id), name)
+  );
+}
+
 function image(data) {
   if (!data) return new Response('', { status: 404 });
   return new Response(data, {
     headers: { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' },
   });
 }
-function serve(request) {
+async function serve(request) {
   try {
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean);
     if (url.hostname === 'cover') {
       const id = steam.toID(parts[0]);
-      return image(id === null ? null : cover(id));
+      return image(id === null ? null : await cover(id));
     }
-    if (url.hostname === 'badge') {
-      const file = steam.badgeFile(parts[0], parts[1] || '');
-      return image(file ? fs.readFileSync(file) : null);
-    }
+    if (url.hostname === 'badge') return image(await badge(parts[0], parts[1] || ''));
   } catch {}
   return new Response('', { status: 404 });
 }
@@ -173,11 +209,24 @@ const actions = {
   sync: (v) => model.sync(id(v)),
   pause: (v) => model.pause(id(v)),
   pauseAll: () => model.pauseAll(),
-  reload: () => model.reload(),
+  // Atualizar também refaz a checagem de posse quando o filtro está ligado.
+  reload: () => {
+    model.reload();
+    if (settings.owned) model.checkOwned();
+  },
   choose: (v) => trophies.choose(id(v)),
   flip: (award) => trophies.flip(String(award)),
+  mark: (mode, ids) => trophies.mark(String(mode), ids),
+  editStat: (stat, text) => trophies.editStat(String(stat), String(text)),
   clearSelection: () => trophies.clear(),
-  request: (submit) => trophies.request(submit === true),
+  request: (kind, flag) => trophies.request(String(kind), flag === true),
+  checkOwned: () => model.checkOwned(),
+  addGame: (v) => model.addGame(id(v)),
+  setFilters: (type, owned) => {
+    settings.type = ['game', 'demo', 'mod', 'other', 'all'].includes(type) ? type : 'game';
+    settings.owned = owned === true;
+    saveSettings();
+  },
   setLanguage: (code) => setLanguage(String(code)),
 };
 
@@ -191,6 +240,7 @@ function createWindow() {
     useContentSize: true,
     center: true,
     show: false,
+    focusable: !preview,
     title: t('app.title'),
     backgroundColor: '#10141a',
     autoHideMenuBar: true,
@@ -203,7 +253,8 @@ function createWindow() {
     },
   });
   win.on('page-title-updated', (e) => e.preventDefault());
-  win.once('ready-to-show', () => win.show());
+  // Nas capturas de teste a janela aparece sem tomar o foco do teclado.
+  win.once('ready-to-show', () => (preview ? win.showInactive() : win.show()));
   // Com sessões ativas, fechar a janela apenas minimiza.
   win.on('close', (e) => {
     if (!quitting && model.active.size > 0) {
@@ -240,6 +291,7 @@ app.whenReady().then(() => {
   protocol.handle('metas', serve);
   const storageDir = app.getPath('userData');
   settingsFile = path.join(storageDir, 'settings.json');
+  imageDir = path.join(storageDir, 'images');
   try {
     settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) || {};
   } catch {}
@@ -258,8 +310,14 @@ app.whenReady().then(() => {
     lang,
     onChange: () => trophies && send('trophies', trophies.snapshot()),
   });
-  const page = args.includes('--aba') ? 1 : 0;
-  if (testing && page === 1) {
+  const statsPreview = testing && args.includes('--estatisticas');
+  const page = args.includes('--aba') || statsPreview ? 1 : 0;
+  if (statsPreview) {
+    const g = model.games.find(
+      (x) => steam.hasStats(x.id, model.user) && (steam.localStats(x.id, model.user, lang) || []).length >= 5
+    );
+    if (g) trophies.choose(g.id);
+  } else if (testing && page === 1) {
     const g = model.games.find((x) => steam.matches(x, steam.normalize('dark souls')));
     if (g) {
       trophies.choose(g.id);
@@ -274,6 +332,8 @@ app.whenReady().then(() => {
     games: model.games,
     page,
     testing,
+    statsPreview,
+    filters: { type: settings.type || 'game', owned: settings.owned === true },
   }));
   ipcMain.handle('catalog', () => model.games);
   ipcMain.handle('call', async (_event, name, list) => {

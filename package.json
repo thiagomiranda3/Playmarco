@@ -1,7 +1,7 @@
 {
   "name": "playmarco",
   "productName": "Playmarco",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Cross-platform Steam playtime goals and achievement manager for macOS, Linux and Windows",
   "main": "src/main.js",
   "license": "MIT",

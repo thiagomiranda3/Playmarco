@@ -40,6 +40,8 @@ class Session {
     this.poll = null;
     this.online = null;
     this.user = null;
+    this.apps = null;
+    this.owner = null;
     let text = null;
     try {
       text = fs.readFileSync(path.join(process.cwd(), 'steam_appid.txt'), 'utf8');
@@ -126,6 +128,13 @@ class Session {
     this.poll = callbacks;
     this.online = logged;
     this.user = u;
+    this.apps = apps;
+    this.owner = owner;
+  }
+
+  // O usuário conectado possui este app?
+  owns(id) {
+    return !!(this.active && this.apps && this.owner && this.owner(this.apps, id));
   }
 
   connected() {
@@ -145,6 +154,7 @@ class Session {
 class SteamAwards {
   constructor(s) {
     const k = ffi();
+    const outBool = k.out(k.pointer('bool'));
     this.api = s;
     this.access = s.accessor('UserStats', 13);
     this.count = s.read('ISteamUserStats_GetNumAchievements', 'uint32', ['void *']);
@@ -154,12 +164,28 @@ class SteamAwards {
       'str',
       'str',
     ]);
-    this.readOne = s.read('ISteamUserStats_GetAchievement', 'bool', [
+    this.readOne = s.read('ISteamUserStats_GetAchievement', 'bool', ['void *', 'str', outBool]);
+    this.readTimed = s.optional('ISteamUserStats_GetAchievementAndUnlockTime', 'bool', [
       'void *',
       'str',
-      k.out(k.pointer('bool')),
+      outBool,
+      k.out(k.pointer('uint32')),
     ]);
     this.set = s.read('ISteamUserStats_SetAchievement', 'bool', ['void *', 'str']);
+    this.clear = s.read('ISteamUserStats_ClearAchievement', 'bool', ['void *', 'str']);
+    this.getInt = s.read('ISteamUserStats_GetStatInt32', 'bool', [
+      'void *',
+      'str',
+      k.out(k.pointer('int32')),
+    ]);
+    this.getFloat = s.read('ISteamUserStats_GetStatFloat', 'bool', [
+      'void *',
+      'str',
+      k.out(k.pointer('float')),
+    ]);
+    this.setInt = s.read('ISteamUserStats_SetStatInt32', 'bool', ['void *', 'str', 'int32']);
+    this.setFloat = s.read('ISteamUserStats_SetStatFloat', 'bool', ['void *', 'str', 'float']);
+    this.resetAll = s.read('ISteamUserStats_ResetAllStats', 'bool', ['void *', 'bool']);
     this.store = s.read('ISteamUserStats_StoreStats', 'bool', ['void *']);
     this.begin = s.read('ManualDispatch_Init', 'void', []);
     this.pipeID = s.read('GetHSteamPipe', 'int32', []);
@@ -171,9 +197,22 @@ class SteamAwards {
     this.release = s.read('ManualDispatch_FreeLastCallback', 'void', ['int32']);
   }
 
+  // Estado de uma conquista: obtida e, quando disponível, o horário do desbloqueio.
   has(stats, id) {
     const out = [false];
-    return this.readOne(stats, id, out) ? { earned: !!out[0] } : null;
+    if (this.readTimed) {
+      const when = [0];
+      if (this.readTimed(stats, id, out, when)) {
+        return { earned: !!out[0], unlockTime: out[0] ? Number(when[0]) || 0 : 0 };
+      }
+    }
+    return this.readOne(stats, id, out) ? { earned: !!out[0], unlockTime: 0 } : null;
+  }
+
+  value(stats, row) {
+    const out = [0];
+    const ok = row.kind === 'int' ? this.getInt(stats, row.id, out) : this.getFloat(stats, row.id, out);
+    return ok ? Number(out[0]) : null;
   }
 
   // ISteamUserStats::UserStatsStored_t. Confere o AppID e o resultado do servidor.
@@ -215,66 +254,133 @@ class SteamAwards {
         title: field('name'),
         detail: field('desc'),
         icon: '',
+        iconGray: '',
+        unlockTime: 0,
         earned: state.earned,
         protected: false,
         hidden: field('hidden') === '1',
       };
       if (!row.title) row.title = id;
       row.earned = state.earned;
+      row.unlockTime = state.earned ? state.unlockTime || row.unlockTime || 0 : 0;
       result.push(row);
     }
     return result;
   }
 
-  // Sem seleção, apenas consulta: nunca chama SetAchievement nem StoreStats.
-  execute(account, ids, lang) {
+  // Estatísticas do esquema local com os valores atuais lidos da Steam.
+  numbers(stats, account, lang) {
+    const result = [];
+    for (const row of steam.localStats(this.api.appID, account, lang) || []) {
+      const v = this.value(stats, row);
+      if (v === null) continue;
+      row.value = v;
+      result.push(row);
+    }
+    return result;
+  }
+
+  // Espera a confirmação do servidor (UserStatsStored). Devolve o código ou null.
+  confirmation(pipe, tries) {
+    for (let i = 0; i < tries; i++) {
+      const code = this.dispatch(pipe);
+      if (code !== null) return code;
+      sleep(0.1);
+    }
+    return null;
+  }
+
+  // request: { unlock: [ids], lock: [ids], stats: { id: valor }, reset: null | { achievements } }
+  // Sem pedido, apenas consulta: nenhuma função de escrita é chamada.
+  execute(account, request, lang) {
+    const unlock = new Set(request.unlock || []);
+    const lock = new Set(request.lock || []);
+    const edits = request.stats || {};
+    const editIDs = Object.keys(edits);
     this.begin();
     const pipe = this.pipeID();
     const stats = pipe !== 0 ? this.access() : null;
     if (!stats) throw new Problem('p.unavailable');
+    const schema = steam.localStats(this.api.appID, account, lang) || [];
     for (let i = 0; i < 60; i++) {
       this.dispatch(pipe);
       if (this.count(stats) > 0) {
         const key = this.name(stats, 0);
         if (key !== null && key !== undefined && this.has(stats, key)) break;
+      } else if (schema.length > 0 && i >= 10 && this.value(stats, schema[0]) !== null) {
+        break;
       }
       sleep(0.1);
     }
     const rows = this.list(stats, account, lang);
-    if (ids.size === 0) {
-      return {
-        rows,
-        message: { code: rows.length === 0 ? 'a.none' : 'a.updated' },
-        confirmed: false,
-      };
-    }
-    const chosen = steam.eligible(rows, ids);
-    if (chosen.length !== ids.size) {
-      return { rows, message: { code: 'a.changed' }, confirmed: false };
-    }
-    const u = this.api.user;
-    if (!u || !this.api.online || this.api.online(u) !== true) throw new Problem('p.interrupted');
-    this.dispatch(pipe);
-    const accepted = chosen.filter((row) => this.set(stats, row.id));
-    if (accepted.length === 0) {
-      return { rows, message: { code: 'a.rejected' }, confirmed: false };
-    }
-    if (!this.store(stats)) throw new Problem('p.notConfirmed');
-    for (let i = 0; i < 200; i++) {
-      const code = this.dispatch(pipe);
-      if (code !== null) {
-        if (code !== 1) throw new Problem('p.code', { code });
-        const final = this.list(stats, account, lang);
-        const added = final.filter((r) => ids.has(r.id) && r.earned).length;
-        return {
-          rows: final,
-          message: { code: 'a.confirmed', params: { added, total: ids.size } },
-          confirmed: added === ids.size,
-        };
+    const numbers = this.numbers(stats, account, lang);
+    const reply = (message, confirmed, r, n) => ({
+      rows: r || rows,
+      stats: n || numbers,
+      message,
+      confirmed: !!confirmed,
+    });
+    const online = () => {
+      const u = this.api.user;
+      if (!u || !this.api.online || this.api.online(u) !== true) throw new Problem('p.interrupted');
+    };
+
+    if (request.reset) {
+      online();
+      this.dispatch(pipe);
+      if (!this.resetAll(stats, request.reset.achievements === true)) {
+        return reply({ code: 'a.resetFailed' });
       }
-      sleep(0.1);
+      const code = this.confirmation(pipe, 100);
+      if (code !== null && code !== 1) throw new Problem('p.code', { code });
+      return reply(
+        { code: 'a.reset' },
+        true,
+        this.list(stats, account, lang),
+        this.numbers(stats, account, lang)
+      );
     }
-    throw new Problem('p.noConfirmation');
+
+    const total = unlock.size + lock.size + editIDs.length;
+    if (total === 0) {
+      const empty = rows.length === 0 && numbers.length === 0;
+      return reply({ code: empty ? 'a.none' : 'a.updated' });
+    }
+
+    const open = rows.filter((r) => unlock.has(r.id) && !r.earned && !r.protected);
+    const shut = rows.filter((r) => lock.has(r.id) && r.earned && !r.protected);
+    const values = [];
+    for (const id of editIDs) {
+      const row = numbers.find((r) => r.id === id);
+      const v = row ? steam.parseStat(row, String(edits[id])) : null;
+      if (v === null) return reply({ code: 'a.changed' });
+      values.push({ row, value: v });
+    }
+    if (open.length !== unlock.size || shut.length !== lock.size) {
+      return reply({ code: 'a.changed' });
+    }
+    online();
+    this.dispatch(pipe);
+    let accepted = 0;
+    for (const row of open) if (this.set(stats, row.id)) accepted += 1;
+    for (const row of shut) if (this.clear(stats, row.id)) accepted += 1;
+    for (const { row, value } of values) {
+      const ok = row.kind === 'int' ? this.setInt(stats, row.id, value) : this.setFloat(stats, row.id, value);
+      if (ok) accepted += 1;
+    }
+    if (accepted === 0) return reply({ code: 'a.rejected' });
+    if (!this.store(stats)) throw new Problem('p.notConfirmed');
+    const code = this.confirmation(pipe, 200);
+    if (code === null) throw new Problem('p.noConfirmation');
+    if (code !== 1) throw new Problem('p.code', { code });
+    const final = this.list(stats, account, lang);
+    const after = this.numbers(stats, account, lang);
+    let done = final.filter((r) => (unlock.has(r.id) && r.earned) || (lock.has(r.id) && !r.earned)).length;
+    for (const { row, value } of values) {
+      const now = after.find((r) => r.id === row.id);
+      if (now && Math.abs(now.value - value) <= Math.abs(value) * 1e-6) done += 1;
+    }
+    return reply({ code: 'a.confirmed', params: { added: done, total } }, done === total, final, after);
   }
 }
 

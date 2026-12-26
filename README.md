@@ -3,24 +3,32 @@
 **Playtime goals and achievement management for your Steam library — on macOS, Linux and Windows.**
 
 Playmarco reads the Steam installation on your computer, lets you set a total-hours goal for any
-game and keeps a session open until the goal is reached. A second tab manages the achievements of
-each game.
+game and keeps a session open until the goal is reached. A second tab manages the achievements and
+statistics of each game: unlock, lock, edit and reset.
 
 ![Hours tab: library on the left, playtime goals on the right](docs/screenshots/hours.png)
 
-![Achievements tab: game list, achievement filters and selection](docs/screenshots/achievements.png)
+![Achievements tab: game list, filters, bulk actions and pending changes](docs/screenshots/achievements.png)
+
+![Statistics tab: editable values with their limits](docs/screenshots/statistics.png)
 
 ## Features
 
 - **Playtime goals** — pick games, type the total hours you want, start one or many sessions.
   Each session ends by itself when the goal is reached; progress survives restarts.
-- **Achievements** — browse achievements from the local Steam cache, query Steam for the live
-  state, filter and search, then apply your selection after a confirmation step.
+- **Achievements** — unlock or lock any achievement, one by one or with *Unlock all*, *Lock all*
+  and *Invert all*. See icons and unlock dates, search, filter by state, and review every pending
+  change before it is stored. Protected achievements are shown but cannot be changed.
+- **Statistics** — view and edit a game's integer and decimal statistics, with increment-only and
+  protected flags respected, or reset all statistics (and optionally achievements) at once.
+- **Game list** — filter by type (games, demos, mods, tools), show only games you own, search by
+  name or AppID, and add a game by AppID when it is not in your local list.
 - **Cross-platform** — one codebase for macOS (Apple Silicon and Intel), Linux and Windows.
 - **Multilingual** — English, Portuguese (Brazil) and Spanish, switchable at any time.
   Achievement texts follow the selected language.
 - **Local only** — no account, no server, no telemetry. Playmarco talks to the Steam client
-  that is already running on your machine and nothing else.
+  that is already running on your machine; the only other requests download cover art and
+  achievement icons from Steam's public CDN.
 
 ## Install
 

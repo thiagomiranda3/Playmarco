@@ -15,11 +15,16 @@ const exists = (p) => {
   }
 };
 
+// Ferramentas do Windows pelo caminho absoluto, sem depender do PATH.
+function systemTool(name) {
+  return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name);
+}
+
 function windowsRegistryPath() {
   for (const key of ['HKCU\\Software\\Valve\\Steam', 'HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam']) {
     for (const value of ['SteamPath', 'InstallPath']) {
       try {
-        const out = execFileSync('reg', ['query', key, '/v', value], {
+        const out = execFileSync(systemTool('reg.exe'), ['query', key, '/v', value], {
           encoding: 'utf8',
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'ignore'],
@@ -205,15 +210,19 @@ function normalize(s) {
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-function makeGame(id, name) {
-  return { id, name: name.trim(), search: normalize(name) };
+function makeGame(id, name, type) {
+  return { id, name: name.trim(), search: normalize(name), type: type || 'game' };
 }
+
+// Tipos de app que podem ter conquistas e estatísticas para gerenciar.
+// "other" reúne aplicativos, ferramentas e betas (o "junk" do SAM).
+const TYPE_GROUPS = { game: 'game', demo: 'demo', mod: 'mod', application: 'other', tool: 'other', beta: 'other' };
 
 function matches(game, q) {
   return q === '' || game.search.includes(q) || String(game.id) === q;
 }
 
-// Percorre um registro binário do appinfo guardando nome e tipo de "common".
+// Percorre um registro binário do appinfo e devolve nome e tipo de "common".
 function scanApp(b, p, end, readKey) {
   const stack = [];
   let name = '';
@@ -248,7 +257,7 @@ function scanApp(b, p, end, readKey) {
       break;
     }
   }
-  return type === 'game' && name ? name : null;
+  return name && type ? { name, type } : null;
 }
 
 // Formato em blocos: appcache/appinfo/*.vdf
@@ -267,8 +276,8 @@ function readShard(b, games) {
     const off = start + num(entry + 4);
     const end = off + num(entry + 8);
     if (end > b.length || off + 20 >= end) continue;
-    const name = scanApp(b, off + 20, end, readKey);
-    if (name) games.set(id, makeGame(id, name));
+    const app = scanApp(b, off + 20, end, readKey);
+    if (app) games.set(id, app);
   }
 }
 
@@ -301,15 +310,16 @@ function readLegacy(b, games) {
     if (id === 0) break;
     const end = p + 8 + b.readUInt32LE(p + 4);
     if (end > b.length) break;
-    const name = scanApp(b, p + 68, end, readKey);
-    if (name) games.set(id, makeGame(id, name));
+    const app = scanApp(b, p + 68, end, readKey);
+    if (app) games.set(id, app);
     p = end;
   }
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-function catalog() {
+// Todos os apps conhecidos pelo cliente: Map de AppID para { name, type }.
+function allApps() {
   const games = new Map();
   const base = path.join(root, 'appcache', 'appinfo');
   let files = [];
@@ -326,7 +336,17 @@ function catalog() {
       readLegacy(fs.readFileSync(path.join(root, 'appcache', 'appinfo.vdf')), games);
     } catch {}
   }
-  return [...games.values()].sort((a, b) => collator.compare(a.name, b.name));
+  return games;
+}
+
+// Apps gerenciáveis, em ordem alfabética, com o grupo de tipo de cada um.
+function catalog(apps) {
+  const list = [];
+  for (const [id, app] of apps || allApps()) {
+    const group = TYPE_GROUPS[app.type];
+    if (group) list.push(makeGame(id, app.name, group));
+  }
+  return list.sort((a, b) => collator.compare(a.name, b.name));
 }
 
 // Meta digitada em horas ("25,5") convertida para segundos.
@@ -342,6 +362,7 @@ function target(raw) {
 class KVNode {
   constructor() {
     this.text = '';
+    this.kind = 0;
     this.children = new Map();
   }
   get(key) {
@@ -350,6 +371,19 @@ class KVNode {
   value(key) {
     const n = this.get(key);
     return n ? n.text : '';
+  }
+  // Número guardado no nó; `float` diz como interpretar um valor bruto de 4 bytes.
+  number(key, float, fallback) {
+    const n = this.get(key);
+    if (!n || n.text === '') return fallback;
+    if (n.kind === 1) {
+      const v = Number(n.text);
+      return Number.isFinite(v) ? v : fallback;
+    }
+    if (n.kind === 7 || n.kind === 10) return Number(n.text);
+    const raw = Number(n.text) >>> 0;
+    if (n.kind === 3 || (float && n.kind !== 2)) return bitsToFloat(raw);
+    return float ? raw | 0 : raw | 0;
   }
   localized(key, languages) {
     const node = this.get(key);
@@ -360,6 +394,12 @@ class KVNode {
     }
     return node.text;
   }
+}
+
+const scratch = Buffer.alloc(4);
+function bitsToFloat(raw) {
+  scratch.writeUInt32LE(raw >>> 0, 0);
+  return scratch.readFloatLE(0);
 }
 
 function readKV(b) {
@@ -384,6 +424,7 @@ function readKV(b) {
         continue;
       }
       const item = new KVNode();
+      item.kind = t;
       if (t === 1) {
         item.text = str();
       } else {
@@ -440,6 +481,7 @@ function localAwards(app, account, lang) {
     if (!bits) continue;
     const cell = state && state.get(group);
     const data = cell ? cell.value('data') : '0';
+    const times = cell ? cell.get('AchievementTimes') : null;
     const value = /^\d+$/.test(data) && Number(data) <= 0xffffffff ? Number(data) : 0;
     for (const bit of [...bits.children.keys()].sort(byNumber)) {
       const field = bits.get(bit);
@@ -456,6 +498,8 @@ function localAwards(app, account, lang) {
         title: title || id,
         detail: display ? display.localized('desc', langs) : '',
         icon: display ? display.value('icon') : '',
+        iconGray: display ? display.value('icon_gray') : '',
+        unlockTime: times ? Number(times.value(bit)) || 0 : 0,
         earned: ((value >>> index) & 1) === 1,
         protected: restricted,
         hidden: !!display && display.value('hidden') === '1',
@@ -463,6 +507,69 @@ function localAwards(app, account, lang) {
     }
   }
   return rows;
+}
+
+const STAT_KINDS = { 1: 'int', 2: 'float', 3: 'rate', int: 'int', float: 'float', avgrate: 'rate' };
+
+// Estatísticas numéricas do jogo, com o valor guardado no cache local.
+function localStats(app, account, lang) {
+  const langs = steamLanguages(lang);
+  const file = loadStats(`UserGameStatsSchema_${app}`);
+  const top = file && file.get(String(app));
+  const schema = top && top.get('stats');
+  if (!schema) return null;
+  const saved = loadStats(`UserGameStats_${account}_${app}`);
+  const state = saved && saved.get('cache');
+  const rows = [];
+  const seen = new Set();
+  for (const key of [...schema.children.keys()].sort(byNumber)) {
+    const stat = schema.get(key);
+    const kind = STAT_KINDS[(stat.value('type_int') || stat.value('type')).toLowerCase()];
+    const id = stat.value('name');
+    if (!kind || !id || seen.has(id)) continue;
+    seen.add(id);
+    const float = kind !== 'int';
+    const display = stat.get('display');
+    const title = display ? display.localized('name', langs) : '';
+    const def = stat.number('default', float, 0);
+    const cell = state && state.get(key);
+    const data = cell ? cell.get('data') : null;
+    let value = def;
+    if (data && data.text !== '') {
+      const raw = Number(data.text) >>> 0;
+      value = float ? bitsToFloat(raw) : raw | 0;
+    }
+    rows.push({
+      id,
+      title: title || id,
+      kind,
+      value,
+      min: stat.number('min', float, null),
+      max: stat.number('max', float, null),
+      maxChange: stat.number('maxchange', float, null),
+      incrementOnly: ['1', 'true'].includes(stat.value('incrementonly').toLowerCase()),
+      protected: (Number(stat.value('permission')) & 2) !== 0,
+    });
+  }
+  return rows;
+}
+
+// Converte o texto digitado para o valor de uma estatística; null se inválido.
+function parseStat(row, raw) {
+  const text = String(raw == null ? '' : raw).trim().replace(',', '.');
+  if (row.protected) return null;
+  let v;
+  if (row.kind === 'int') {
+    if (!/^[+-]?\d{1,10}$/.test(text)) return null;
+    v = Number(text);
+    if (v > 2147483647 || v < -2147483648) return null;
+  } else {
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text)) return null;
+    v = Math.fround(Number(text));
+    if (!Number.isFinite(v)) return null;
+  }
+  if (row.incrementOnly && v < row.value) return null;
+  return v;
 }
 
 function hasStats(game, account) {
@@ -495,13 +602,14 @@ function coverFile(id) {
 
 function badgeFile(app, name) {
   const id = String(name).slice(0, 40);
-  if (!/^[0-9a-fA-F]{40}$/.test(id) || toID(app) === null) return null;
+  if (!/^[0-9a-fA-F]{40}/.test(String(name)) || toID(app) === null) return null;
   const file = path.join(root, 'appcache', 'achievementscache', String(app), id);
   return exists(file) ? file : null;
 }
 
 module.exports = {
   root,
+  systemTool,
   exists,
   apiLibraries,
   toID,
@@ -509,9 +617,12 @@ module.exports = {
   times,
   normalize,
   matches,
+  allApps,
   catalog,
   target,
   localAwards,
+  localStats,
+  parseStat,
   hasStats,
   eligible,
   coverFile,

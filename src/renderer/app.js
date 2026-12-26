@@ -19,6 +19,7 @@ const ICONS = {
   square: '<rect x="3.500" y="3.500" width="17" height="17" rx="4"/>',
   chevron: '<path d="M9 5l7 7-7 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
   play: '<path d="M7 4.500v15l12.500-7.500z" fill="currentColor" stroke="none"/>',
   checklist: '<path d="M4 6.500l1.500 1.500 3-3.500M4 12.500l1.500 1.500 3-3.500M4 18.500l1.500 1.500 3-3.500M12 7h8M12 13h8M12 19h8"/>',
 };
@@ -58,6 +59,10 @@ const ui = {
   sort: 0,
   gameQuery: '',
   awardQuery: '',
+  type: 'game',
+  owned: false,
+  sub: 0,
+  statsEnabled: false,
   filter: 0,
   reveal: false,
   gameRev: -1,
@@ -159,9 +164,35 @@ function locked(id) {
   return S.lordran && id === S.lordranGame;
 }
 
+// Filtros comuns às duas listas de jogos: tipo de app e "só os que possuo".
+function listed(g) {
+  if (g.type === 'custom' || S.selected.includes(g.id)) return true;
+  if (ui.type !== 'all' && g.type !== ui.type) return false;
+  return !(ui.owned && S.owned) || ownedSet.has(g.id);
+}
+let ownedSet = new Set();
+let ownedFrom = null;
+function refreshOwned() {
+  if (S.owned !== ownedFrom) {
+    ownedFrom = S.owned;
+    ownedSet = new Set(S.owned || []);
+  }
+}
+// Botão "Adicionar AppID" quando a busca é um número que não está na lista.
+function offerAdd(button, query, empty) {
+  const text = query.trim();
+  const id = /^\d{1,10}$/.test(text) ? Number(text) : 0;
+  const can = empty && id > 0 && id <= 0xffffffff && !byID.has(id) && S.user !== 0;
+  show(button, can);
+  if (!can) return;
+  button.dataset.id = id;
+  button.disabled = S.adding;
+  setText(button, S.adding ? t('lib.adding') : t('lib.add', { id }));
+}
+
 function visibleGames() {
   const term = normalize(ui.query);
-  const rows = games.filter((g) => matches(g, term));
+  const rows = games.filter((g) => listed(g) && matches(g, term));
   if (ui.sort === 1) rows.sort((a, b) => (S.saved[b.id] || 0) - (S.saved[a.id] || 0));
   return rows;
 }
@@ -199,8 +230,9 @@ function updateLibRow(b, g) {
 
 function renderLibrary() {
   const list = $('libList');
-  const key = `${ui.query}#${ui.sort}`;
+  const key = `${ui.query}#${ui.sort}#${ui.type}#${ui.owned}`;
   const rows = visibleGames();
+  offerAdd($('libAdd'), ui.query, rows.length === 0);
   setText($('libCount'), String(rows.length));
   show($('libEmpty'), rows.length === 0);
   show(list, rows.length > 0);
@@ -325,6 +357,13 @@ function renderHeader() {
   show($('awards'), ui.page === 1);
   setText($('error'), S.error ? t(S.error) : '');
   show($('error'), !!S.error);
+  refreshOwned();
+  for (const n of document.querySelectorAll('.f-type')) n.value = ui.type;
+  for (const n of document.querySelectorAll('.f-owned')) {
+    n.checked = ui.owned;
+    n.disabled = S.ownedBusy || S.user === 0;
+  }
+  for (const n of document.querySelectorAll('.f-busy')) show(n, S.ownedBusy);
 }
 
 // ---------- Aba de conquistas ----------
@@ -359,6 +398,17 @@ function updateGameRow(b, g) {
   show(b.$chev, current);
 }
 
+function desired(a) {
+  return Object.prototype.hasOwnProperty.call(T.changes, a.id) ? T.changes[a.id] : a.earned;
+}
+function when(seconds) {
+  try {
+    return new Date(seconds * 1000).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    return new Date(seconds * 1000).toLocaleString();
+  }
+}
+
 function createAwardRow(a) {
   const b = el('button', 'item award-row');
   b.dataset.id = a.id;
@@ -366,38 +416,56 @@ function createAwardRow(a) {
   const names = b.appendChild(el('span', 'names'));
   b.$name = names.appendChild(el('span', 'name'));
   b.$desc = names.appendChild(el('span', 'desc'));
-  b.$state = b.appendChild(el('span', 'state'));
+  const side = b.appendChild(el('span', 'side'));
+  b.$state = side.appendChild(el('span', 'state'));
+  b.$when = side.appendChild(el('span', 'when'));
+  b.$box = b.appendChild(el('span', 'box'));
   return b;
 }
 function updateAwardRow(b, a) {
-  const chosen = T.selection.includes(a.id);
+  const want = desired(a);
+  const changed = want !== a.earned;
   const masked = a.hidden && !a.earned && !ui.reveal;
-  const key = JSON.stringify([a, chosen, masked, T.busy, T.trusted, T.game, lang]);
+  const key = JSON.stringify([a, want, masked, T.busy, T.trusted, T.game, lang]);
   if (b.$stateKey === key) return;
   b.$stateKey = key;
-  b.classList.toggle('on', chosen);
-  b.disabled = a.earned || a.protected || T.busy || !T.trusted;
-  const hash = String(a.icon || '').slice(0, 40);
-  const hasIcon = !masked && /^[0-9a-fA-F]{40}$/.test(hash);
-  picture(b.$badge, hasIcon ? `metas://badge/${T.game}/${hash}` : '', masked ? 'eyeslash' : 'trophy');
-  b.$badge.classList.toggle('dim', !(a.earned || chosen));
+  b.classList.toggle('on', changed);
+  b.disabled = a.protected || T.busy || !T.trusted;
+  const lit = want || a.earned;
+  const file = String((lit ? a.icon : a.iconGray || a.icon) || '');
+  const hasIcon = !masked && /^[0-9a-fA-F]{40}\.(jpg|png)$/.test(file);
+  picture(b.$badge, hasIcon ? `metas://badge/${T.game}/${file}` : '', masked ? 'eyeslash' : 'trophy');
+  b.$badge.classList.toggle('dim', !lit && !a.iconGray);
   setText(b.$name, masked ? t('t.hidden') : a.title);
   const desc = masked ? t('t.hiddenHint') : a.detail;
   setText(b.$desc, desc);
   show(b.$desc, desc !== '');
   b.title = masked ? t('t.hidden') : `${a.title}\n${a.detail}`;
-  if (a.earned) {
-    b.$state.className = 'state mint';
-    b.$state.innerHTML = icon('seal');
-    b.$state.appendChild(el('span', '', t('t.earned')));
+  let label = '';
+  let cls = 'state';
+  let mark = '';
+  if (changed) {
+    label = t(want ? 't.willUnlock' : 't.willLock');
+    cls = `state ${want ? 'mint' : 'orange'}`;
+  } else if (a.earned) {
+    label = t('t.earned');
+    cls = 'state mint';
+    mark = 'seal';
   } else if (a.protected) {
-    b.$state.className = 'state';
-    b.$state.innerHTML = icon('lock');
-    b.$state.appendChild(el('span', '', t('t.restricted')));
-  } else {
-    b.$state.className = `state box${chosen ? ' mint' : ''}`;
-    b.$state.innerHTML = icon(chosen ? 'checksquare' : 'square');
+    label = t('t.restricted');
+    mark = 'lock';
   }
+  b.$state.className = cls;
+  b.$state.textContent = '';
+  if (mark) b.$state.innerHTML = icon(mark);
+  if (label) b.$state.appendChild(el('span', '', label));
+  if (a.protected && a.earned && !changed) b.$state.appendChild(el('span', 'muted', ` • ${t('t.restricted')}`));
+  const time = a.earned && a.unlockTime > 0 ? when(a.unlockTime) : '';
+  setText(b.$when, time);
+  show(b.$when, time !== '');
+  show(b.$box, !a.protected);
+  b.$box.className = `box${want ? ' mint' : ''}`;
+  setIcon(b.$box, want ? 'checksquare' : 'square');
 }
 
 function filteredAwards() {
@@ -405,9 +473,60 @@ function filteredAwards() {
   return T.rows.filter((a) => {
     if (ui.filter === 1 && a.earned) return false;
     if (ui.filter === 2 && !a.earned) return false;
-    if (ui.filter === 3 && !T.selection.includes(a.id)) return false;
+    if (ui.filter === 3 && desired(a) === a.earned) return false;
     return q === '' || normalize(`${a.title} ${a.detail} ${a.id}`).includes(q);
   });
+}
+
+// ---- Estatísticas ----
+const statRows = new Map();
+function number(row, v) {
+  if (row.kind === 'int') return String(v);
+  return String(Number(Number(v).toPrecision(7)));
+}
+function validStat(row, text) {
+  const s = text.trim().replace(',', '.');
+  const ok = row.kind === 'int' ? /^[+-]?\d{1,10}$/.test(s) : /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s);
+  if (!ok || !Number.isFinite(Number(s))) return false;
+  if (row.kind === 'int' && (Number(s) > 2147483647 || Number(s) < -2147483648)) return false;
+  return !(row.incrementOnly && Number(s) < row.value);
+}
+function createStatRow(r) {
+  const d = el('div', 'stat-row');
+  const names = d.appendChild(el('span', 'names'));
+  d.$name = names.appendChild(el('span', 'name'));
+  d.$sub = names.appendChild(el('span', 'sub muted'));
+  d.$input = d.appendChild(el('input'));
+  d.$input.type = 'text';
+  d.$input.maxLength = 40;
+  d.$input.spellcheck = false;
+  d.$input.oninput = () => api.call('editStat', r.id, d.$input.value);
+  d.$input.onblur = () => render();
+  d.$extra = d.appendChild(el('span', 'extra'));
+  return d;
+}
+function updateStatRow(d, r) {
+  const edited = Object.prototype.hasOwnProperty.call(T.edits, r.id);
+  const text = edited ? T.edits[r.id] : number(r, r.value);
+  setText(d.$name, r.title);
+  setText(d.$sub, r.title === r.id ? '' : r.id);
+  show(d.$sub, r.title !== r.id);
+  d.$input.disabled = !ui.statsEnabled || r.protected || T.busy || !T.trusted;
+  d.$input.setAttribute('aria-label', r.title);
+  if (document.activeElement !== d.$input && d.$input.value !== text) d.$input.value = text;
+  const bad = edited && !validStat(r, T.edits[r.id]);
+  d.classList.toggle('on', edited && !bad);
+  d.classList.toggle('bad', bad);
+  const extra = [];
+  if (bad) extra.push(t('s.invalid'));
+  if (r.protected) extra.push(t('s.protected'));
+  if (r.incrementOnly) extra.push(t('s.incrementOnly'));
+  if (r.kind === 'float') extra.push(t('s.float'));
+  if (r.kind === 'rate') extra.push(t('s.rate'));
+  if (r.min !== null) extra.push(t('s.min', { n: number(r, r.min) }));
+  if (r.max !== null) extra.push(t('s.max', { n: number(r, r.max) }));
+  setText(d.$extra, extra.join(' • '));
+  d.$extra.classList.toggle('orange', bad);
 }
 
 function renderTrophies() {
@@ -416,6 +535,8 @@ function renderTrophies() {
     ui.awardQuery = '';
     ui.filter = 0;
     ui.reveal = false;
+    ui.statsEnabled = false;
+    ui.sub = T.rows.length === 0 && T.stats.length > 0 ? 1 : 0;
   }
   if (T.resetRev !== ui.resetRev) {
     ui.resetRev = T.resetRev;
@@ -424,18 +545,23 @@ function renderTrophies() {
   }
   if ($('awardQuery').value !== ui.awardQuery) $('awardQuery').value = ui.awardQuery;
   $('reveal').checked = ui.reveal;
+  $('statsEnable').checked = ui.statsEnabled;
   syncClear($('awardQuery'));
 
   // Jogos: os selecionados na aba de horas aparecem primeiro.
   const term = normalize(ui.gameQuery);
   const first = S.selected.map((id) => byID.get(id)).filter(Boolean);
   const chosen = new Set(S.selected);
-  const list = first.concat(games.filter((g) => !chosen.has(g.id))).filter((g) => matches(g, term));
+  const list = first
+    .concat(games.filter((g) => !chosen.has(g.id) && listed(g)))
+    .filter((g) => matches(g, term));
   show($('gameEmpty'), list.length === 0);
+  offerAdd($('gameAdd'), ui.gameQuery, list.length === 0);
   show($('gameList'), list.length > 0);
   syncList($('gameList'), gameRows, list, createGameRow, updateGameRow);
-  if (gameKey !== ui.gameQuery) {
-    gameKey = ui.gameQuery;
+  const listKey = `${ui.gameQuery}#${ui.type}#${ui.owned}`;
+  if (gameKey !== listKey) {
+    gameKey = listKey;
     $('gameList').scrollTop = 0;
   }
 
@@ -444,6 +570,7 @@ function renderTrophies() {
   show($('details'), !!game);
   if (!game) return;
   const unlocked = T.rows.filter((a) => a.earned).length;
+  const hasData = T.rows.length > 0 || T.stats.length > 0;
   setText($('gameName'), game.name);
   setText(
     $('gameCount'),
@@ -455,20 +582,36 @@ function renderTrophies() {
   );
   show($('spinner'), T.busy);
   $('queryBtn').disabled = !S.steam || T.busy || S.user === 0;
-  show($('noAwards'), T.rows.length === 0);
-  show($('awardBody'), T.rows.length > 0);
-  if (T.rows.length > 0) {
+  show($('noAwards'), !hasData);
+  show($('awardBody'), hasData);
+  const editable = T.trusted && !T.busy;
+  if (hasData) {
+    show($('awardBar'), T.rows.length > 0);
     $('awardProgress').style.width = `${(unlocked / Math.max(T.rows.length, 1)) * 100}%`;
-    for (const b of $('filters').children) b.classList.toggle('on', Number(b.dataset.value) === ui.filter);
-    setText($('filterSelection'), t('t.selectionTab', { n: T.selection.length }));
-    const rows = filteredAwards();
-    show($('awardEmpty'), rows.length === 0);
-    show($('awardList'), rows.length > 0);
-    syncList($('awardList'), awardRows, rows, createAwardRow, updateAwardRow);
-    const key = `${T.game}/${ui.filter}/${ui.awardQuery}`;
-    if (key !== awardKey) {
-      awardKey = key;
-      $('awardList').scrollTop = 0;
+    setText($('subAwards'), t('t.subAwards', { n: T.rows.length }));
+    setText($('subStats'), t('t.subStats', { n: T.stats.length }));
+    for (const b of $('subtabs').children) b.classList.toggle('on', Number(b.dataset.value) === ui.sub);
+    show($('awardPane'), ui.sub === 0);
+    show($('statPane'), ui.sub === 1);
+    if (ui.sub === 0) {
+      for (const b of $('filters').children) b.classList.toggle('on', Number(b.dataset.value) === ui.filter);
+      setText($('filterSelection'), t('t.selectionTab', { n: Object.keys(T.changes).length }));
+      const rows = filteredAwards();
+      for (const b of $('bulk').children) b.disabled = !editable || rows.every((a) => a.protected);
+      show($('awardEmpty'), rows.length === 0);
+      show($('awardList'), rows.length > 0);
+      syncList($('awardList'), awardRows, rows, createAwardRow, updateAwardRow);
+      const key = `${T.game}/${ui.filter}/${ui.awardQuery}`;
+      if (key !== awardKey) {
+        awardKey = key;
+        $('awardList').scrollTop = 0;
+      }
+    } else {
+      $('statsEnable').disabled = !editable;
+      show($('statEmpty'), T.stats.length === 0);
+      show($('statList'), T.stats.length > 0);
+      syncList($('statList'), statRows, T.stats, createStatRow, updateStatRow);
+      $('resetBtn').disabled = !editable || !S.steam;
     }
   }
   const notice = $('notice');
@@ -483,30 +626,41 @@ function renderTrophies() {
   } else {
     show(notice, false);
   }
-  const n = T.selection.length;
-  setText($('selCount'), plural('t.selected', n));
+  const n = Object.keys(T.changes).length + Object.keys(T.edits).length;
+  setText($('selCount'), plural('t.pending', n));
   show($('clearSel'), n > 0);
   $('clearSel').disabled = T.busy;
   $('addBtn').disabled = !(T.trusted && n > 0 && S.steam && !T.busy && S.user > 0);
-  setText($('addText'), t(n > 1 ? 't.add.other' : 't.add.one'));
   if ($('review').open) renderReview();
 }
 
-function chosenAwards() {
-  return T.rows.filter((a) => T.selection.includes(a.id) && !a.earned && !a.protected);
-}
 function renderReview() {
   const game = byID.get(T.game);
   setText($('reviewGame'), game ? game.name : '');
   const box = $('reviewList');
   box.textContent = '';
-  const chosen = chosenAwards();
-  for (const a of chosen) {
-    const row = box.appendChild(el('div'));
-    row.innerHTML = icon('trophy');
-    row.appendChild(el('span', '', a.title));
-  }
-  $('reviewSend').disabled = T.busy || !S.steam || chosen.length === 0;
+  let count = 0;
+  const group = (title, glyph, lines) => {
+    if (lines.length === 0) return;
+    box.appendChild(el('div', 'group', title));
+    for (const text of lines) {
+      const row = box.appendChild(el('div'));
+      row.innerHTML = icon(glyph);
+      row.appendChild(el('span', '', text));
+      count += 1;
+    }
+  };
+  const changed = T.rows.filter((a) => !a.protected && desired(a) !== a.earned);
+  group(t('confirm.unlock'), 'trophy', changed.filter((a) => !a.earned).map((a) => a.title));
+  group(t('confirm.lock'), 'lock', changed.filter((a) => a.earned).map((a) => a.title));
+  group(
+    t('confirm.stats'),
+    'chevron',
+    T.stats
+      .filter((r) => Object.prototype.hasOwnProperty.call(T.edits, r.id))
+      .map((r) => `${r.title}: ${number(r, r.value)} → ${T.edits[r.id]}`)
+  );
+  $('reviewSend').disabled = T.busy || !S.steam || count === 0;
 }
 
 function render() {
@@ -585,6 +739,8 @@ async function boot() {
   ui.gameRev = T.gameRev;
   ui.resetRev = T.resetRev;
   setLanguageData(init.i18n);
+  ui.type = init.filters.type;
+  ui.owned = init.filters.owned;
   if (init.testing) {
     ui.query = 'dark souls';
     $('query').value = ui.query;
@@ -636,9 +792,59 @@ async function boot() {
   delegate($('libList'), '.lib-row', (id) => api.call('toggle', Number(id)));
   delegate($('gameList'), '.game-row', (id) => api.call('choose', Number(id)));
   delegate($('awardList'), '.award-row', (id) => api.call('flip', id));
+  for (const n of document.querySelectorAll('.f-type')) {
+    n.addEventListener('change', () => {
+      ui.type = n.value;
+      api.call('setFilters', ui.type, ui.owned);
+      render();
+    });
+  }
+  for (const n of document.querySelectorAll('.f-owned')) {
+    n.addEventListener('change', () => {
+      ui.owned = n.checked;
+      api.call('setFilters', ui.type, ui.owned);
+      // A primeira vez precisa perguntar à Steam quais jogos são da conta.
+      if (ui.owned && !S.owned) api.call('checkOwned');
+      render();
+    });
+  }
+  for (const b of [$('libAdd'), $('gameAdd')]) {
+    b.addEventListener('click', () => api.call('addGame', Number(b.dataset.id)));
+  }
+  $('subtabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    ui.sub = Number(b.dataset.value);
+    render();
+  });
+  $('bulk').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && !b.disabled) api.call('mark', b.dataset.mode, filteredAwards().map((a) => a.id));
+  });
+  $('statsEnable').addEventListener('change', () => {
+    ui.statsEnabled = $('statsEnable').checked;
+    render();
+  });
+  const resetReady = () => {
+    $('resetConfirm').disabled = !$('resetSure').checked || T.busy || !S.steam;
+  };
+  $('resetBtn').addEventListener('click', () => {
+    const game = byID.get(T.game);
+    setText($('resetGame'), game ? game.name : '');
+    $('resetAch').checked = false;
+    $('resetSure').checked = false;
+    resetReady();
+    $('resetDialog').showModal();
+  });
+  $('resetSure').addEventListener('change', resetReady);
+  $('resetCancel').addEventListener('click', () => $('resetDialog').close());
+  $('resetConfirm').addEventListener('click', () => {
+    $('resetDialog').close();
+    api.call('request', 'reset', $('resetAch').checked);
+  });
   $('pauseAll').addEventListener('click', () => api.call('pauseAll'));
   $('startAll').addEventListener('click', () => api.call('startReady'));
-  $('queryBtn').addEventListener('click', () => api.call('request', false));
+  $('queryBtn').addEventListener('click', () => api.call('request', 'query'));
   $('clearSel').addEventListener('click', () => api.call('clearSelection'));
   $('addBtn').addEventListener('click', () => {
     renderReview();
@@ -647,9 +853,16 @@ async function boot() {
   $('reviewCancel').addEventListener('click', () => $('review').close());
   $('reviewSend').addEventListener('click', () => {
     $('review').close();
-    api.call('request', true);
+    api.call('request', 'store');
   });
 
+  if (init.statsPreview) {
+    ui.sub = 1;
+    ui.statsEnabled = true;
+    ui.gameQuery = '';
+    $('gameQuery').value = '';
+    syncClear($('gameQuery'));
+  }
   setPage(init.page);
   $('query').focus();
 }

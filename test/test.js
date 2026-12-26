@@ -12,6 +12,40 @@ const { Session, SteamAwards } = require('../src/core/steamapi');
   for (const bad of ['0', '-1', 'abc', '', '1.2345']) assert.strictEqual(steam.target(bad), null);
   assert.strictEqual(steam.normalize('dArK sôuls™: II'), 'darksoulstmii');
 
+  // Estatísticas: inteiros, decimais, limite de 32 bits, só incremento e protegidas.
+  const int = { kind: 'int', value: 5, incrementOnly: true, protected: false };
+  assert.strictEqual(steam.parseStat(int, '7'), 7);
+  assert.strictEqual(steam.parseStat(int, '3'), null);
+  assert.strictEqual(steam.parseStat(int, '1.5'), null);
+  assert.strictEqual(steam.parseStat({ ...int, incrementOnly: false }, '-2147483649'), null);
+  assert.strictEqual(steam.parseStat({ ...int, protected: true }, '9'), null);
+  assert.strictEqual(steam.parseStat({ kind: 'float', value: 0 }, '1,5'), 1.5);
+  assert.strictEqual(steam.parseStat({ kind: 'float', value: 0 }, 'abc'), null);
+
+  // Alterações pendentes de conquistas: desbloquear, bloquear, inverter; protegidas ficam de fora.
+  const { Trophies } = require('../src/core/model');
+  const tr = new Trophies({ model: { byID: new Map(), user: 1 } });
+  tr.trusted = true;
+  tr.rows = [
+    { id: 'a', earned: false, protected: false },
+    { id: 'b', earned: true, protected: false },
+    { id: 'c', earned: false, protected: true },
+  ];
+  const all = ['a', 'b', 'c'];
+  tr.mark('unlock', all);
+  assert.deepStrictEqual([...tr.changes], [['a', true]]);
+  tr.mark('lock', all);
+  assert.deepStrictEqual([...tr.changes], [['b', false]]);
+  tr.mark('invert', all);
+  assert.deepStrictEqual([...tr.changes].sort(), [['a', true]]);
+  tr.flip('a');
+  tr.flip('c');
+  assert.strictEqual(tr.changes.size, 0);
+  tr.flip('b');
+  tr.rows[1].earned = false;
+  tr.prune();
+  assert.strictEqual(tr.changes.size, 0);
+
   const account = steam.accountIDs()[0] || 0;
   const list = steam.catalog();
   const values = steam.times(account);
@@ -27,6 +61,9 @@ const { Session, SteamAwards } = require('../src/core/steamapi');
     for (const g of played.slice(0, 40)) {
       const rows = steam.localAwards(g.id, account, 'pt-BR');
       if (!rows) continue;
+      for (const stat of steam.localStats(g.id, account, 'en') || []) {
+        assert(['int', 'float', 'rate'].includes(stat.kind) && Number.isFinite(stat.value));
+      }
       const allowed = steam.eligible(rows, new Set(rows.map((r) => r.id)));
       assert(allowed.every((r) => !r.earned && !r.protected));
     }

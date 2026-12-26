@@ -664,3 +664,126 @@ dialog h2 {
 dialog p {
   line-height: 1.45;
 }
+
+/* ---- filtros da lista de jogos ---- */
+.filters {
+  flex: none;
+  gap: 12px;
+}
+.filters select {
+  max-width: 170px;
+}
+.spinner.f-busy {
+  width: 12px;
+  height: 12px;
+}
+.empty button {
+  margin-top: 2px;
+  color: #fff;
+}
+
+/* ---- estatísticas e ações em massa ---- */
+#subtabs button {
+  min-width: 130px;
+}
+#bulk {
+  flex: none;
+}
+button.native.danger {
+  color: #ff8a80;
+  border-color: rgba(255, 138, 128, 0.35);
+}
+button.native.danger.solid {
+  background: #c8372d;
+  border-color: #c8372d;
+  color: #fff;
+  font-weight: 600;
+}
+.check.wrap {
+  white-space: normal;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+.check.wrap input {
+  margin-top: 2px;
+}
+.stat-cols,
+.stat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px minmax(0, 0.8fr);
+  gap: 12px;
+  align-items: center;
+}
+.stat-cols {
+  flex: none;
+  padding: 0 10px;
+}
+.stat-row {
+  flex: none;
+  padding: 7px 10px;
+  min-height: 44px;
+  border-radius: 9px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+.stat-row.on {
+  background: rgba(97, 224, 199, 0.11);
+}
+.stat-row .names {
+  gap: 2px;
+}
+.stat-row .name {
+  font-size: 13px;
+}
+.stat-row input {
+  width: 100%;
+  text-align: right;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.stat-row input:disabled {
+  opacity: 0.55;
+}
+.stat-row.bad input {
+  border-color: var(--orange);
+}
+.stat-row .extra {
+  font-size: 12px;
+  color: var(--muted);
+}
+.award-row .state.orange {
+  color: var(--orange);
+}
+.award-row .when {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+}
+.award-row .side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.award-row .box {
+  font-size: 19px;
+  color: var(--muted);
+  display: inline-flex;
+}
+.award-row .box.mint {
+  color: var(--mint);
+}
+#reviewList .group {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+dialog .check {
+  white-space: normal;
+}

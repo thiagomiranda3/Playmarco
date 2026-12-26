@@ -33,6 +33,44 @@ function launch(args, cwd, extraEnv) {
   });
 }
 
+// Roda um processo auxiliar em uma pasta temporária e devolve o resultado.json dele.
+// Falhas ao preparar a pasta ou abrir o processo são lançadas na hora.
+function runHelper(args, appID, files, env, timeoutMs) {
+  const dir = tempFolder('Playmarco-Aux-');
+  let child;
+  try {
+    fs.writeFileSync(path.join(dir, 'steam_appid.txt'), String(appID));
+    for (const [name, data] of Object.entries(files || {})) {
+      fs.writeFileSync(path.join(dir, name), JSON.stringify(data));
+    }
+    child = launch(args, dir, env);
+  } catch (e) {
+    removeFolder(dir);
+    throw e;
+  }
+  return new Promise((resolve) => {
+    let finished = false;
+    const timeout = setTimeout(() => {
+      try {
+        child.kill();
+      } catch {}
+    }, timeoutMs);
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      let response = null;
+      try {
+        response = JSON.parse(fs.readFileSync(path.join(dir, 'resultado.json'), 'utf8'));
+      } catch {}
+      removeFolder(dir);
+      resolve(response);
+    };
+    child.on('exit', finish);
+    child.on('error', finish);
+  });
+}
+
 function output(cmd, args) {
   return new Promise((resolve) => {
     execFile(cmd, args, { windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout) =>
@@ -44,7 +82,7 @@ function output(cmd, args) {
 // Steam aberta? E, no macOS, o app "Tempo de Lordran" está em execução?
 async function detectClients() {
   if (process.platform === 'win32') {
-    const out = await output('tasklist', ['/FO', 'CSV', '/NH', '/FI', 'IMAGENAME eq steam.exe']);
+    const out = await output(steam.systemTool('tasklist.exe'), ['/FO', 'CSV', '/NH', '/FI', 'IMAGENAME eq steam.exe']);
     return { steam: /"steam\.exe"/i.test(out), lordran: false };
   }
   if (process.platform === 'darwin') {
@@ -140,13 +178,18 @@ function pairs(value) {
 }
 
 function cleanPlan(raw) {
-  const plan = { goals: {}, selected: [], recorded: {} };
+  const plan = { goals: {}, selected: [], recorded: {}, custom: {} };
   if (!raw || typeof raw !== 'object') return plan;
   for (const [k, v] of Object.entries(pairs(raw.goals))) {
     if (steam.toID(k) !== null && typeof v === 'string') plan.goals[k] = v;
   }
   for (const [k, v] of Object.entries(pairs(raw.recorded))) {
     if (steam.toID(k) !== null && Number.isInteger(v) && v >= 0) plan.recorded[k] = v;
+  }
+  if (raw.custom && typeof raw.custom === 'object' && !Array.isArray(raw.custom)) {
+    for (const [k, v] of Object.entries(raw.custom)) {
+      if (steam.toID(k) !== null && typeof v === 'string') plan.custom[k] = v.slice(0, 200);
+    }
   }
   if (Array.isArray(raw.selected)) {
     for (const id of raw.selected) {
@@ -197,6 +240,16 @@ class Model {
     this.clientsChanged = false;
     this.lordranChanged = false;
     this.checking = null;
+    this.apps = new Map();
+    this.owned = null;
+    this.ownedBusy = false;
+    this.adding = false;
+    if (!this.testing) {
+      try {
+        const list = JSON.parse(fs.readFileSync(this.ownedFile(), 'utf8'));
+        if (Array.isArray(list)) this.owned = list.map(Number).filter((n) => steam.toID(n) !== null);
+      } catch {}
+    }
     if (!this.testing) {
       let raw = null;
       try {
@@ -219,6 +272,9 @@ class Model {
 
   storageFile() {
     return path.join(this.storageDir, `plan_${this.user}.json`);
+  }
+  ownedFile() {
+    return path.join(this.storageDir, `owned_${this.user}.json`);
   }
   persist() {
     if (this.testing) return;
@@ -265,7 +321,9 @@ class Model {
         this.changed();
       }
     });
-    this.games = steam.catalog();
+    this.apps = steam.allApps();
+    this.games = steam.catalog(this.apps);
+    this.mergeCustom();
     this.byID = new Map(this.games.map((g) => [g.id, g]));
     this.catalogRev += 1;
     this.saved = steam.times(this.user);
@@ -280,6 +338,94 @@ class Model {
     if (this.user === 0) this.error = 'err.account';
     else if (this.games.length === 0 || Object.keys(this.saved).length === 0) this.error = 'err.library';
     else this.error = '';
+    this.changed();
+  }
+
+  // Jogos adicionados pelo AppID que não aparecem no catálogo local.
+  mergeCustom() {
+    const known = new Set(this.games.map((g) => g.id));
+    for (const [id, name] of Object.entries(this.plan.custom)) {
+      if (known.has(Number(id))) continue;
+      const app = this.apps.get(Number(id));
+      const title = app ? app.name : name;
+      this.games.push({ id: Number(id), name: title, search: steam.normalize(title), type: 'custom' });
+    }
+  }
+
+  // Descobre, com a Steam aberta, quais jogos do catálogo pertencem à conta.
+  async checkOwned() {
+    if (this.testing || this.ownedBusy || this.user === 0) return;
+    await this.clients();
+    if (!this.steam) {
+      this.error = 'err.openSteam';
+      this.changed();
+      return;
+    }
+    let pending;
+    try {
+      pending = runHelper(
+        ['--posse', String(this.user), String(process.pid)],
+        480,
+        { 'ids.json': this.games.map((g) => g.id) },
+        {},
+        60000
+      );
+    } catch {
+      this.error = 'msg.spawn';
+      this.changed();
+      return;
+    }
+    this.ownedBusy = true;
+    this.error = '';
+    this.changed();
+    const reply = await pending;
+    this.ownedBusy = false;
+    if (reply && Array.isArray(reply.owned)) {
+      this.owned = reply.owned.map(Number);
+      try {
+        fs.mkdirSync(this.storageDir, { recursive: true });
+        fs.writeFileSync(this.ownedFile(), JSON.stringify(this.owned));
+      } catch {}
+    } else {
+      this.error = (reply && reply.message && reply.message.code) || 'p.comm';
+    }
+    this.changed();
+  }
+
+  // Adiciona um jogo pelo AppID depois de conferir, na Steam, que a conta o possui.
+  async addGame(id) {
+    if (this.testing || this.adding || this.user === 0 || this.byID.has(id)) return;
+    await this.clients();
+    if (!this.steam) {
+      this.error = 'err.openSteam';
+      this.changed();
+      return;
+    }
+    let pending;
+    try {
+      pending = runHelper(['--verificar', String(id), String(this.user), String(process.pid)], id, {}, {}, 45000);
+    } catch {
+      this.error = 'msg.spawn';
+      this.changed();
+      return;
+    }
+    this.adding = true;
+    this.error = '';
+    this.changed();
+    const reply = await pending;
+    this.adding = false;
+    if (reply && reply.ok === true) {
+      const app = this.apps.get(id);
+      this.plan.custom[id] = app ? app.name : `AppID ${id}`;
+      if (this.owned && !this.owned.includes(id)) this.owned.push(id);
+      this.persist();
+      this.games = steam.catalog(this.apps);
+      this.mergeCustom();
+      this.byID = new Map(this.games.map((g) => [g.id, g]));
+      this.catalogRev += 1;
+    } else {
+      this.error = (reply && reply.message && reply.message.code) || 'p.comm';
+    }
     this.changed();
   }
 
@@ -476,6 +622,9 @@ class Model {
       steam: this.steam,
       lordran: this.lordran,
       lordranGame: LORDRAN_GAME,
+      owned: this.owned,
+      ownedBusy: this.ownedBusy,
+      adding: this.adding,
       saved: this.saved,
       total: this.total,
       goals: this.plan.goals,
@@ -488,7 +637,7 @@ class Model {
   }
 }
 
-// Aba de conquistas. Consultas sem seleção nunca chamam SetAchievement ou StoreStats.
+// Aba de conquistas e estatísticas. Uma consulta nunca chama funções de escrita.
 class Trophies {
   // options: model, testing, lang, onChange()
   constructor(options) {
@@ -498,7 +647,9 @@ class Trophies {
     this.onChange = options.onChange || (() => {});
     this.game = null;
     this.rows = [];
-    this.selection = new Set();
+    this.stats = [];
+    this.changes = new Map(); // id da conquista -> estado desejado (true = obtida)
+    this.edits = new Map(); // id da estatística -> texto digitado
     this.busy = false;
     this.notice = null;
     this.trusted = false;
@@ -506,8 +657,8 @@ class Trophies {
     this.resetRev = 0;
     this.gameRev = 0;
   }
-  get chosen() {
-    return steam.eligible(this.rows, this.selection);
+  get pending() {
+    return this.changes.size + this.edits.size;
   }
   choose(id) {
     const g = this.model.byID.get(id);
@@ -515,104 +666,173 @@ class Trophies {
     if (this.game && this.game.id === g.id) return;
     this.game = g;
     this.gameRev += 1;
-    this.selection.clear();
+    this.changes.clear();
+    this.edits.clear();
     this.rows = steam.localAwards(g.id, this.model.user, this.lang) || [];
-    this.trusted = steam.hasStats(g.id, this.model.user) && this.rows.length > 0;
+    this.stats = steam.localStats(g.id, this.model.user, this.lang) || [];
+    this.trusted =
+      steam.hasStats(g.id, this.model.user) && (this.rows.length > 0 || this.stats.length > 0);
     this.notice = null;
     this.success = false;
     this.onChange();
   }
-  flip(awardID) {
-    const a = this.rows.find((r) => r.id === awardID);
-    if (!a || !this.trusted || this.busy || a.earned || a.protected) return;
-    if (this.selection.has(a.id)) this.selection.delete(a.id);
-    else this.selection.add(a.id);
+  editable() {
+    return this.trusted && !this.busy;
+  }
+  touched() {
     this.notice = null;
     this.success = false;
     this.onChange();
+  }
+  want(row, desired) {
+    if (row.protected) return;
+    if (row.earned === desired) this.changes.delete(row.id);
+    else this.changes.set(row.id, desired);
+  }
+  // Alterna o estado desejado de uma conquista (desbloquear ou bloquear).
+  flip(awardID) {
+    const a = this.rows.find((r) => r.id === awardID);
+    if (!a || !this.editable() || a.protected) return;
+    const now = this.changes.has(a.id) ? this.changes.get(a.id) : a.earned;
+    this.want(a, !now);
+    this.touched();
+  }
+  // mode: 'unlock', 'lock' ou 'invert', aplicado às conquistas informadas.
+  mark(mode, ids) {
+    if (!this.editable() || !Array.isArray(ids)) return;
+    const wanted = new Set(ids.map(String));
+    for (const a of this.rows) {
+      if (!wanted.has(a.id) || a.protected) continue;
+      const now = this.changes.has(a.id) ? this.changes.get(a.id) : a.earned;
+      this.want(a, mode === 'unlock' ? true : mode === 'lock' ? false : !now);
+    }
+    this.touched();
+  }
+  editStat(statID, text) {
+    const row = this.stats.find((r) => r.id === statID);
+    if (!row || !this.editable() || row.protected) return;
+    const value = String(text).slice(0, 40);
+    const parsed = steam.parseStat(row, value);
+    if (value.trim() === '' || (parsed !== null && parsed === row.value)) this.edits.delete(row.id);
+    else this.edits.set(row.id, value);
+    this.touched();
   }
   // Seleção inicial usada apenas nas capturas de tela de teste.
   preselect() {
-    this.selection = new Set(
-      this.rows.filter((r) => !r.earned && !r.protected && !r.hidden).slice(0, 2).map((r) => r.id)
-    );
+    for (const r of this.rows.filter((x) => !x.earned && !x.protected && !x.hidden).slice(0, 2)) {
+      this.changes.set(r.id, true);
+    }
     this.onChange();
   }
   clear() {
     if (this.busy) return;
-    this.selection.clear();
+    this.changes.clear();
+    this.edits.clear();
     this.onChange();
   }
   // Troca de idioma: os textos vêm do cache local, o estado obtido é preservado.
   setLanguage(lang) {
     this.lang = lang;
     if (!this.game) return;
-    const local = new Map(
-      (steam.localAwards(this.game.id, this.model.user, lang) || []).map((r) => [r.id, r])
-    );
+    const names = (list) => new Map((list || []).map((r) => [r.id, r]));
+    const awards = names(steam.localAwards(this.game.id, this.model.user, lang));
+    const stats = names(steam.localStats(this.game.id, this.model.user, lang));
     for (const row of this.rows) {
-      const l = local.get(row.id);
+      const l = awards.get(row.id);
       if (l) {
         row.title = l.title;
         row.detail = l.detail;
       }
     }
-    this.onChange();
-  }
-  request(submit) {
-    const account = this.model.user;
-    if (this.testing || this.busy || !this.game || !(account > 0)) return;
-    const keys = submit ? this.chosen.map((r) => r.id) : [];
-    if (submit && (!this.trusted || keys.length === 0 || keys.length !== this.selection.size)) return;
-    const g = this.game;
-    this.success = false;
-    let dir = null;
-    try {
-      dir = tempFolder('Playmarco-Conquistas-');
-      fs.writeFileSync(path.join(dir, 'steam_appid.txt'), String(g.id));
-      fs.writeFileSync(path.join(dir, 'selecao.json'), JSON.stringify(keys));
-      const p = launch(['--conquistas', String(g.id), String(account), String(process.pid)], dir, {
-        METAS_LANG: this.lang,
-      });
-      this.busy = true;
-      this.notice = { code: submit ? 't.waiting' : 't.querying' };
-      let finished = false;
-      const timeout = setTimeout(() => {
-        try {
-          p.kill();
-        } catch {}
-      }, 45000);
-      const finish = () => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timeout);
-        let response = null;
-        try {
-          response = JSON.parse(fs.readFileSync(path.join(dir, 'resultado.json'), 'utf8'));
-        } catch {}
-        removeFolder(dir);
-        this.busy = false;
-        this.notice = (response && response.message) || { code: 't.aborted' };
-        this.success = !!(response && response.confirmed === true);
-        if (response && Array.isArray(response.rows) && response.rows.length > 0) {
-          this.rows = response.rows;
-          this.trusted = true;
-          this.selection = new Set(steam.eligible(this.rows, this.selection).map((r) => r.id));
-          if (submit) this.resetRev += 1;
-        } else {
-          this.trusted = false;
-          this.selection.clear();
-        }
-        this.onChange();
-      };
-      p.on('exit', finish);
-      p.on('error', finish);
-    } catch {
-      this.busy = false;
-      this.notice = { code: 't.spawn' };
-      if (dir) removeFolder(dir);
+    for (const row of this.stats) {
+      const l = stats.get(row.id);
+      if (l) row.title = l.title;
     }
     this.onChange();
+  }
+  // Mantém só as alterações que ainda fazem sentido depois de uma resposta da Steam.
+  prune() {
+    const rows = new Map(this.rows.map((r) => [r.id, r]));
+    for (const [id, desired] of [...this.changes]) {
+      const r = rows.get(id);
+      if (!r || r.protected || r.earned === desired) this.changes.delete(id);
+    }
+    const stats = new Map(this.stats.map((r) => [r.id, r]));
+    for (const [id, text] of [...this.edits]) {
+      const r = stats.get(id);
+      const v = r ? steam.parseStat(r, text) : null;
+      if (!r || r.protected || (v !== null && Math.abs(v - r.value) <= Math.abs(v) * 1e-6)) {
+        this.edits.delete(id);
+      }
+    }
+  }
+  // kind: 'query' (só leitura), 'store' (envia as alterações) ou 'reset'.
+  request(kind, achievementsToo) {
+    const account = this.model.user;
+    if (this.testing || this.busy || !this.game || !(account > 0)) return;
+    const body = { unlock: [], lock: [], stats: {}, reset: null };
+    if (kind === 'store') {
+      if (!this.trusted || this.pending === 0) return;
+      for (const [id, desired] of this.changes) (desired ? body.unlock : body.lock).push(id);
+      for (const [id, text] of this.edits) {
+        const row = this.stats.find((r) => r.id === id);
+        const v = row ? steam.parseStat(row, text) : null;
+        if (v === null) {
+          this.notice = { code: 'a.badStat', params: { name: row ? row.title : id } };
+          this.success = false;
+          this.onChange();
+          return;
+        }
+        body.stats[id] = v;
+      }
+    } else if (kind === 'reset') {
+      if (!this.trusted) return;
+      body.reset = { achievements: achievementsToo === true };
+    } else if (kind !== 'query') {
+      return;
+    }
+    const g = this.game;
+    this.success = false;
+    let pending;
+    try {
+      pending = runHelper(
+        ['--conquistas', String(g.id), String(account), String(process.pid)],
+        g.id,
+        { 'selecao.json': body },
+        { METAS_LANG: this.lang },
+        45000
+      );
+    } catch {
+      this.notice = { code: 't.spawn' };
+      this.onChange();
+      return;
+    }
+    this.busy = true;
+    this.notice = { code: kind === 'query' ? 't.querying' : 't.waiting' };
+    this.onChange();
+    pending.then((response) => {
+      this.busy = false;
+      this.notice = (response && response.message) || { code: 't.aborted' };
+      this.success = !!(response && response.confirmed === true);
+      const rows = response && Array.isArray(response.rows) ? response.rows : [];
+      const stats = response && Array.isArray(response.stats) ? response.stats : [];
+      if (rows.length > 0 || stats.length > 0) {
+        this.rows = rows;
+        this.stats = stats;
+        this.trusted = true;
+        if (kind === 'reset' && this.success) {
+          this.changes.clear();
+          this.edits.clear();
+        }
+        this.prune();
+        if (kind !== 'query') this.resetRev += 1;
+      } else {
+        this.trusted = false;
+        this.changes.clear();
+        this.edits.clear();
+      }
+      this.onChange();
+    });
   }
   snapshot() {
     return {
@@ -620,7 +840,9 @@ class Trophies {
       gameRev: this.gameRev,
       resetRev: this.resetRev,
       rows: this.rows,
-      selection: [...this.selection],
+      stats: this.stats,
+      changes: Object.fromEntries(this.changes),
+      edits: Object.fromEntries(this.edits),
       busy: this.busy,
       notice: this.notice,
       trusted: this.trusted,
