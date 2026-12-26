@@ -1,7 +1,9 @@
 name: Release
 
-# Pushing a version tag (vX.Y.Z) builds Playmarco for every platform and
-# publishes a GitHub release with the matching CHANGELOG.md section as notes.
+# Pushing a version tag (vX.Y.Z) creates a GitHub release with the matching
+# CHANGELOG.md section as notes, then builds Playmarco for every platform.
+# Each platform uploads its own packages, so one slow or failed runner does not
+# hold back the others; re-running a failed job adds its packages later.
 on:
   push:
     tags: ['v*']
@@ -10,64 +12,21 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            target: --mac
-          - os: ubuntu-latest
-            target: --linux
-          - os: windows-latest
-            target: --win
-    runs-on: ${{ matrix.os }}
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
       - name: Check that the tag matches package.json
-        shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
             exit 1
           fi
-      - run: npm test
-      - name: Build packages
-        run: npx electron-builder ${{ matrix.target }} --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: packages-${{ matrix.os }}
-          if-no-files-found: error
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.AppImage
-            dist/*.tar.gz
-            dist/*.exe
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          path: packages
-          merge-multiple: true
       - name: Extract release notes from CHANGELOG.md
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -80,7 +39,55 @@ jobs:
             exit 1
           fi
           cat notes.md
-      - name: Publish release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" packages/* --title "Playmarco ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "Playmarco ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+          fi
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: --mac
+          - os: ubuntu-latest
+            target: --linux
+          - os: windows-latest
+            target: --win
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build packages
+        run: npx electron-builder ${{ matrix.target }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Upload packages to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.dmg dist/*.zip dist/*.AppImage dist/*.tar.gz dist/*.exe)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No packages were built" >&2
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber

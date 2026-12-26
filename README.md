@@ -86,8 +86,9 @@ git tag v1.2.3
 git push origin main v1.2.3
 ```
 
-The workflow builds every platform, creates the GitHub release and uses the changelog section as
-the release notes.
+The workflow creates the GitHub release with the changelog section as its notes, then builds every
+platform and attaches the packages. If one platform's runner fails, re-run that job from the
+Actions page and its packages are added to the same release.
 
 ## Adding a language
 
