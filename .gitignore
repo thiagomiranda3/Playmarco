@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.DS_Store
+# compiled bundle of the original macOS-only app
+Metas de Jogo.app/

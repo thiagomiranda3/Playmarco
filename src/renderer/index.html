@@ -1,0 +1,162 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' metas: data:"
+    />
+    <title>Playmarco</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="mint big" data-icon="timer"></span>
+        <h1 data-i18n="app.title"></h1>
+      </div>
+      <div class="segmented" id="tabs">
+        <button data-value="0" data-i18n="tab.hours"></button>
+        <button data-value="1" data-i18n="tab.awards"></button>
+      </div>
+      <div class="status">
+        <span id="sessions" class="mint strong"></span>
+        <span id="dot"></span>
+        <span id="steamText" class="muted"></span>
+        <select id="lang" data-i18n-title="header.language"></select>
+        <button id="reload" class="plain" data-icon="refresh" data-i18n-title="header.reload"></button>
+      </div>
+    </header>
+
+    <section id="hours" class="page">
+      <div id="error" class="orange" hidden></div>
+      <div class="split">
+        <div class="library">
+          <div class="row">
+            <h2 data-i18n="lib.title"></h2>
+            <span id="libCount" class="muted digits"></span>
+            <span class="grow"></span>
+            <select id="sort">
+              <option value="0" data-i18n="lib.sortName"></option>
+              <option value="1" data-i18n="lib.sortPlayed"></option>
+            </select>
+          </div>
+          <label class="search tall">
+            <span data-icon="search"></span>
+            <input id="query" type="text" spellcheck="false" data-i18n-ph="lib.search" />
+            <button class="plain clear" data-icon="xcircle" hidden></button>
+          </label>
+          <div class="columns muted">
+            <span data-i18n="lib.colGame"></span>
+            <span data-i18n="lib.colTime"></span>
+          </div>
+          <div id="libEmpty" class="empty muted" data-i18n="lib.empty" hidden></div>
+          <div id="libList" class="list"></div>
+        </div>
+        <aside class="goals">
+          <div class="row">
+            <h2 data-i18n="goals.title"></h2>
+            <span class="grow"></span>
+            <span id="goalCount" class="mint digits"></span>
+          </div>
+          <div id="goalEmpty" class="empty">
+            <span class="mint huge" data-icon="checklist"></span>
+            <strong data-i18n="goals.emptyTitle"></strong>
+            <span class="muted narrow" data-i18n="goals.emptyText"></span>
+          </div>
+          <div id="goalList" class="list cards"></div>
+          <div id="lordranNote" class="muted small" hidden>
+            <span data-icon="lock"></span> <span data-i18n="goals.lordranNote"></span>
+          </div>
+          <div class="footer">
+            <button id="pauseAll" class="native wide" data-i18n="goals.pauseAll" hidden></button>
+            <button id="startAll" class="primary wide">
+              <span data-icon="play"></span><span id="startAllText"></span>
+            </button>
+            <p class="muted tiny" data-i18n="goals.disclaimer"></p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="awards" class="page" hidden>
+      <div class="split">
+        <aside class="sidebar">
+          <h3 data-i18n="t.choose"></h3>
+          <label class="search">
+            <span data-icon="search"></span>
+            <input id="gameQuery" type="text" spellcheck="false" data-i18n-ph="t.searchGame" />
+            <button class="plain clear" data-icon="xcircle" hidden></button>
+          </label>
+          <div id="gameEmpty" class="muted" data-i18n="t.noGame" hidden></div>
+          <div id="gameList" class="list"></div>
+        </aside>
+        <div id="pick" class="empty details">
+          <span class="mint huge" data-icon="trophy"></span>
+          <strong data-i18n="t.pickTitle"></strong>
+          <span class="muted" data-i18n="t.pickText"></span>
+        </div>
+        <div id="details" class="details" hidden>
+          <div class="row">
+            <div class="stack">
+              <div id="gameName" class="title"></div>
+              <div id="gameCount" class="muted small"></div>
+            </div>
+            <span class="grow"></span>
+            <span id="spinner" class="spinner" hidden></span>
+            <button id="queryBtn" class="native" data-i18n-title="t.queryHelp">
+              <span data-icon="refresh"></span> <span data-i18n="t.query"></span>
+            </button>
+          </div>
+          <div id="noAwards" class="empty">
+            <span class="mint huge" data-icon="trophy"></span>
+            <strong data-i18n="t.noLocalTitle"></strong>
+            <span class="muted mid" data-i18n="t.noLocalText"></span>
+          </div>
+          <div id="awardBody" class="body">
+            <div class="progress"><div id="awardProgress"></div></div>
+            <label class="search">
+              <span data-icon="search"></span>
+              <input id="awardQuery" type="text" spellcheck="false" data-i18n-ph="t.search" />
+              <button class="plain clear" data-icon="xcircle" hidden></button>
+            </label>
+            <div class="row">
+              <div class="segmented" id="filters">
+                <button data-value="0" data-i18n="t.all"></button>
+                <button data-value="1" data-i18n="t.pending"></button>
+                <button data-value="2" data-i18n="t.earnedTab"></button>
+                <button data-value="3" id="filterSelection"></button>
+              </div>
+              <span class="grow"></span>
+              <label class="check small"><input id="reveal" type="checkbox" /> <span data-i18n="t.reveal"></span></label>
+            </div>
+            <div id="awardEmpty" class="empty muted" data-i18n="t.emptyFilter" hidden></div>
+            <div id="awardList" class="list"></div>
+          </div>
+          <div class="rule"></div>
+          <div id="notice" class="small" hidden></div>
+          <div class="row">
+            <span id="selCount" class="muted"></span>
+            <button id="clearSel" class="link" data-i18n="t.clear" hidden></button>
+            <span class="grow"></span>
+            <button id="addBtn" class="primary"><span data-icon="plus"></span><span id="addText"></span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="review">
+      <h2 data-i18n="confirm.title"></h2>
+      <div id="reviewGame" class="mint strong"></div>
+      <div id="reviewList"></div>
+      <p class="muted" data-i18n="confirm.warning"></p>
+      <div class="row">
+        <span class="grow"></span>
+        <button id="reviewCancel" class="native" data-i18n="confirm.cancel"></button>
+        <button id="reviewSend" class="native accent" data-i18n="confirm.send"></button>
+      </div>
+    </dialog>
+
+    <script src="app.js"></script>
+  </body>
+</html>
