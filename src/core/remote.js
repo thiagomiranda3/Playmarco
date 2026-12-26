@@ -2,6 +2,7 @@
 // Controle remoto: uma página simples na rede local para acompanhar e pausar sessões.
 // Desligado por padrão. Exige senha; o tráfego é HTTP puro, então só serve para redes de confiança.
 const http = require('http');
+const os = require('os');
 const crypto = require('crypto');
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -72,6 +73,9 @@ class Remote {
         this.server = null;
         resolve('r.port');
       });
+      server.maxConnections = 32;
+      server.requestTimeout = 10000;
+      server.headersTimeout = 10000;
       server.listen(port, '0.0.0.0', () => {
         this.server = server;
         resolve('');
@@ -87,6 +91,15 @@ class Remote {
       if (s.closeAllConnections) s.closeAllConnections();
       return undefined;
     });
+  }
+  // Endereços pelos quais este computador pode ser chamado: só eles são aceitos no Host,
+  // o que impede que um site externo aponte um nome próprio para cá (DNS rebinding).
+  hosts() {
+    const list = ['localhost', '127.0.0.1'];
+    for (const group of Object.values(os.networkInterfaces())) {
+      for (const a of group || []) if (a.family === 'IPv4') list.push(a.address);
+    }
+    return new Set(list.map((h) => `${h}:${this.port}`));
   }
   authorized(req) {
     const m = String(req.headers.cookie || '').match(/(?:^|;\s*)pm=([a-f0-9]{48})/);
@@ -124,18 +137,23 @@ class Remote {
   async handle(req, res) {
     try {
       const url = (req.url || '/').split('?')[0];
+      const allowed = this.hosts();
+      if (!allowed.has(String(req.headers.host || '').toLowerCase())) return this.send(res, 403, { error: 'host' });
       // Pedidos de escrita só valem quando vêm da própria página (bloqueia sites de terceiros).
       if (req.method === 'POST') {
         const origin = req.headers.origin;
-        if (origin && origin !== `http://${req.headers.host}`) return this.send(res, 403, { error: 'origin' });
+        if (origin && !(origin.startsWith('http://') && allowed.has(origin.slice(7).toLowerCase()))) {
+          return this.send(res, 403, { error: 'origin' });
+        }
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) {
           return this.send(res, 415, { error: 'type' });
         }
       }
       if (req.method === 'GET' && url === '/') return this.send(res, 200, PAGE);
       if (req.method === 'POST' && url === '/api/login') {
-        if (Date.now() < this.lockedUntil) return this.send(res, 429, { error: 'wait' });
         const data = await this.body(req);
+        // Sem nenhum await entre conferir o bloqueio, comparar a senha e contar a falha.
+        if (Date.now() < this.lockedUntil) return this.send(res, 429, { error: 'wait' });
         const given = crypto.createHash('sha256').update(String(data.password || '')).digest();
         const real = crypto.createHash('sha256').update(this.password).digest();
         if (!crypto.timingSafeEqual(given, real)) {

@@ -130,6 +130,8 @@ const { Remote } = require('../src/core/remote');
 
   // Sessões de ensaio de ponta a ponta: fila com limite de uma por vez, meta alcançada e registro.
   const live = new Model({ storageDir: path.join(dir, 'live'), config, trial: true, empty: true });
+  // A detecção real da Steam já está em andamento; espera terminar antes de simular a Steam aberta.
+  await live.clients();
   live.clients = async () => {};
   live.steam = true;
   config.set('pauseOnBattery', false);
@@ -177,6 +179,19 @@ const { Remote } = require('../src/core/remote');
   assert.strictEqual((await fetch(`${base}/api/state`, { headers: { cookie } })).status, 200);
   const cross = await fetch(`${base}/api/action`, { method: 'POST', headers: { ...json, cookie, origin: 'http://evil.example' }, body: '{"name":"suspend"}' });
   assert.strictEqual(cross.status, 403);
+  // Host desconhecido (DNS rebinding): recusado mesmo com a sessão válida.
+  const rebind = await new Promise((resolve) => {
+    require('http')
+      .get({ host: '127.0.0.1', port, path: '/api/state', headers: { cookie, host: `evil.example:${port}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      })
+      .on('error', () => resolve(0));
+  });
+  assert.strictEqual(rebind, 403);
+  for (let i = 0; i < 5; i++) await fetch(`${base}/api/login`, { method: 'POST', headers: json, body: '{"password":"x"}' });
+  const locked = await fetch(`${base}/api/login`, { method: 'POST', headers: json, body: '{"password":"long-enough-password"}' });
+  assert.strictEqual(locked.status, 429);
   await fetch(`${base}/api/action`, { method: 'POST', headers: { ...json, cookie }, body: '{"name":"pause","id":1000}' });
   await fetch(`${base}/api/action`, { method: 'POST', headers: { ...json, cookie }, body: '{"name":"format-disk","id":1}' });
   assert.deepStrictEqual(actions, [['pause', 1000]]);
