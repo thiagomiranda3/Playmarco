@@ -1,5 +1,5 @@
 'use strict';
-/* global api, $, el, t, icon, setText, show, normalize, matches, inits, render, setPage, boot,
+/* global api, $, el, t, icon, setText, show, normalize, matches, inits, render, renderReview, setPage, boot,
    ui, S, T, C, A, games, byID */
 // Paleta de comandos, atalhos de teclado, navegação por controle e autoteste.
 
@@ -191,7 +191,9 @@ window.__selftest = async () => {
         await api.call('flip', free.id);
         await wait(200);
         check(Object.keys(T.changes).length === 1, 'pending change was not registered');
-        $('addBtn').click();
+        // O botão de gravar fica desabilitado sem a Steam aberta (caso do CI), então abre direto.
+        renderReview();
+        $('review').showModal();
         check($('review').open && $('reviewList').children.length > 0, 'review dialog is empty');
         $('review').close();
         await api.call('clearSelection');
