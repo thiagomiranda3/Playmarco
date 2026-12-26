@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a version tag (vX.Y.Z) creates a GitHub release with the matching
 # CHANGELOG.md section as notes, then builds Playmarco for every platform.
-# Each platform uploads its own packages, so one slow or failed runner does not
+# Each platform is published on its own, so one slow or failed runner does not
 # hold back the others; re-running a failed job adds its packages later.
 on:
   push:
@@ -50,6 +50,8 @@ jobs:
               --title "Playmarco ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
           fi
 
+  # Builds run third-party code (npm packages), so they only get read access
+  # and hand their packages over as workflow artifacts.
   build:
     needs: release
     strategy:
@@ -63,8 +65,6 @@ jobs:
           - os: windows-latest
             target: --win
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,15 +79,35 @@ jobs:
         run: npx electron-builder ${{ matrix.target }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.tar.gz
+            dist/*.exe
+
+  # One publish job per platform: it only downloads that platform's packages
+  # and attaches them to the release, without running any project code.
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages-${{ matrix.os }}
+          path: packages
       - name: Upload packages to the release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          shopt -s nullglob
-          files=(dist/*.dmg dist/*.zip dist/*.AppImage dist/*.tar.gz dist/*.exe)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No packages were built" >&2
-            exit 1
-          fi
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+        run: gh release upload "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --clobber
