@@ -18,18 +18,41 @@
       <div class="segmented" id="tabs">
         <button data-value="0" data-i18n="tab.hours"></button>
         <button data-value="1" data-i18n="tab.awards"></button>
+        <button data-value="2" data-i18n="tab.cards"></button>
+        <button data-value="3" data-i18n="tab.overview"></button>
+        <button data-value="4" data-i18n="tab.activity"></button>
+        <button data-value="5" data-i18n="tab.settings"></button>
       </div>
       <div class="status">
+        <button id="updateBtn" class="link" hidden></button>
         <span id="sessions" class="mint strong"></span>
         <span id="dot"></span>
         <span id="steamText" class="muted"></span>
-        <select id="lang" data-i18n-title="header.language"></select>
+        <button id="paletteBtn" class="plain" data-icon="command" data-i18n-title="menu.palette"></button>
+        <button id="compactBtn" class="plain" data-icon="compact" data-i18n-title="menu.compact"></button>
         <button id="reload" class="plain" data-icon="refresh" data-i18n-title="header.reload"></button>
       </div>
     </header>
 
+    <!-- Modo compacto: só as sessões -->
+    <section id="compact" class="page" hidden>
+      <div class="row compact-head">
+        <span id="dot2"></span>
+        <strong id="compactTitle" class="grow"></strong>
+        <button id="compactToggle" class="native"></button>
+        <button id="compactExit" class="plain" data-icon="expand" data-i18n-title="menu.compact"></button>
+      </div>
+      <div id="compactHold" class="orange small" hidden></div>
+      <div id="compactEmpty" class="empty muted" data-i18n="compact.empty" hidden></div>
+      <div id="compactList" class="list cards"></div>
+    </section>
+
     <section id="hours" class="page">
       <div id="error" class="orange" hidden></div>
+      <div id="holdBar" class="banner" hidden>
+        <span data-icon="pause"></span><span id="holdText" class="grow"></span>
+        <button id="holdResume" class="native" data-i18n="goals.resume" hidden></button>
+      </div>
       <div class="split">
         <div class="library">
           <div class="row">
@@ -46,7 +69,7 @@
             <input id="query" type="text" spellcheck="false" data-i18n-ph="lib.search" />
             <button class="plain clear" data-icon="xcircle" hidden></button>
           </label>
-<div class="row filters">
+          <div class="row filters">
             <select class="f-type">
               <option value="game" data-i18n="lib.type.game"></option>
               <option value="demo" data-i18n="lib.type.demo"></option>
@@ -54,6 +77,7 @@
               <option value="other" data-i18n="lib.type.other"></option>
               <option value="all" data-i18n="lib.type.all"></option>
             </select>
+            <select class="f-coll"></select>
             <label class="check small" data-i18n-title="lib.ownedHelp">
               <input class="f-owned" type="checkbox" /> <span data-i18n="lib.owned"></span>
             </label>
@@ -72,8 +96,26 @@
         <aside class="goals">
           <div class="row">
             <h2 data-i18n="goals.title"></h2>
-            <span class="grow"></span>
             <span id="goalCount" class="mint digits"></span>
+            <span class="grow"></span>
+            <button id="toolsBtn" class="plain" data-icon="sliders" data-i18n-title="goals.tools"></button>
+          </div>
+          <div id="tools" class="tools" hidden>
+            <div class="row">
+              <span class="muted small" data-i18n="goals.allLabel"></span>
+              <input id="allGoal" type="text" class="field short" data-i18n-ph="goals.allHint" />
+              <button id="allApply" class="native" data-i18n="goals.apply"></button>
+            </div>
+            <div class="row">
+              <select id="groupSel" class="grow"></select>
+              <button id="groupLoad" class="native" data-i18n="groups.load"></button>
+              <button id="groupStart" class="native" data-i18n="goals.start"></button>
+              <button id="groupDelete" class="plain" data-icon="x" data-i18n-title="groups.delete"></button>
+            </div>
+            <div class="row">
+              <input id="groupName" type="text" class="field grow" maxlength="60" data-i18n-ph="groups.name" />
+              <button id="groupSave" class="native" data-i18n="groups.save"></button>
+            </div>
           </div>
           <div id="goalEmpty" class="empty">
             <span class="mint huge" data-icon="checklist"></span>
@@ -85,7 +127,7 @@
             <span data-icon="lock"></span> <span data-i18n="goals.lordranNote"></span>
           </div>
           <div class="footer">
-            <button id="pauseAll" class="native wide" data-i18n="goals.pauseAll" hidden></button>
+            <button id="pauseAll" class="native wide" hidden></button>
             <button id="startAll" class="primary wide">
               <span data-icon="play"></span><span id="startAllText"></span>
             </button>
@@ -104,19 +146,19 @@
             <input id="gameQuery" type="text" spellcheck="false" data-i18n-ph="t.searchGame" />
             <button class="plain clear" data-icon="xcircle" hidden></button>
           </label>
-<div class="row filters">
-          <select class="f-type">
-            <option value="game" data-i18n="lib.type.game"></option>
-            <option value="demo" data-i18n="lib.type.demo"></option>
-            <option value="mod" data-i18n="lib.type.mod"></option>
-            <option value="other" data-i18n="lib.type.other"></option>
-            <option value="all" data-i18n="lib.type.all"></option>
-          </select>
-          <label class="check small" data-i18n-title="lib.ownedHelp">
-            <input class="f-owned" type="checkbox" /> <span data-i18n="lib.owned"></span>
-          </label>
-          <span class="spinner f-busy" hidden></span>
-        </div>
+          <div class="row filters">
+            <select class="f-type">
+              <option value="game" data-i18n="lib.type.game"></option>
+              <option value="demo" data-i18n="lib.type.demo"></option>
+              <option value="mod" data-i18n="lib.type.mod"></option>
+              <option value="other" data-i18n="lib.type.other"></option>
+              <option value="all" data-i18n="lib.type.all"></option>
+            </select>
+            <label class="check small" data-i18n-title="lib.ownedHelp">
+              <input class="f-owned" type="checkbox" /> <span data-i18n="lib.owned"></span>
+            </label>
+            <span class="spinner f-busy" hidden></span>
+          </div>
           <div id="gameEmpty" class="empty muted" hidden>
             <span data-i18n="t.noGame"></span>
             <button id="gameAdd" class="native" data-i18n-title="lib.addHelp" hidden></button>
@@ -136,6 +178,9 @@
             </div>
             <span class="grow"></span>
             <span id="spinner" class="spinner" hidden></span>
+            <button id="undoBtn" class="plain" data-icon="undo" data-i18n-title="t.undo"></button>
+            <button id="exportBtn" class="plain" data-icon="download" data-i18n-title="t.export"></button>
+            <button id="importBtn" class="plain" data-icon="upload" data-i18n-title="t.import"></button>
             <button id="queryBtn" class="native" data-i18n-title="t.queryHelp">
               <span data-icon="refresh"></span> <span data-i18n="t.query"></span>
             </button>
@@ -152,6 +197,10 @@
                 <button data-value="0" id="subAwards"></button>
                 <button data-value="1" id="subStats"></button>
               </div>
+              <span class="grow"></span>
+              <input id="friendInput" type="text" class="field" data-i18n-ph="f.hint" data-i18n-title="f.help" />
+              <button id="friendBtn" class="native" data-i18n="f.compare"></button>
+              <button id="friendClear" class="plain" data-icon="x" data-i18n-title="f.clear" hidden></button>
             </div>
             <div id="awardPane" class="body">
               <label class="search">
@@ -165,6 +214,7 @@
                   <button data-value="1" data-i18n="t.pending"></button>
                   <button data-value="2" data-i18n="t.earnedTab"></button>
                   <button data-value="3" id="filterSelection"></button>
+                  <button data-value="4" id="filterFriend" hidden></button>
                 </div>
                 <span class="grow"></span>
                 <label class="check small"><input id="reveal" type="checkbox" /> <span data-i18n="t.reveal"></span></label>
@@ -173,6 +223,12 @@
                 <button class="native" data-mode="unlock" data-i18n="t.unlockAll"></button>
                 <button class="native" data-mode="lock" data-i18n="t.lockAll"></button>
                 <button class="native" data-mode="invert" data-i18n="t.invertAll"></button>
+                <span class="grow"></span>
+                <select id="awardSort">
+                  <option value="0" data-i18n="t.sortDefault"></option>
+                  <option value="1" data-i18n="t.sortCommon"></option>
+                  <option value="2" data-i18n="t.sortRare"></option>
+                </select>
               </div>
               <div id="awardEmpty" class="empty muted" data-i18n="t.emptyFilter" hidden></div>
               <div id="awardList" class="list"></div>
@@ -193,6 +249,10 @@
             </div>
           </div>
           <div class="rule"></div>
+          <div id="dripBar" class="row small muted" hidden>
+            <span data-icon="clock"></span><span id="dripText" class="grow"></span>
+            <button id="dripCancel" class="link" data-i18n="d.cancel"></button>
+          </div>
           <div id="notice" class="small" hidden></div>
           <div class="row">
             <span id="selCount" class="muted"></span>
@@ -204,10 +264,141 @@
       </div>
     </section>
 
+    <section id="cardsPage" class="page padded" hidden>
+      <div class="row">
+        <div class="stack grow">
+          <h2 data-i18n="c.title"></h2>
+          <span class="muted" data-i18n="c.intro"></span>
+        </div>
+        <span id="cardsSpin" class="spinner" hidden></span>
+        <button id="cardsLogin" class="native" data-i18n="c.login"></button>
+        <button id="cardsRefresh" class="native" data-i18n="c.refresh"></button>
+        <button id="cardsAll" class="native" data-i18n="c.farmAll"></button>
+        <button id="cardsLogout" class="link" data-i18n="c.logout"></button>
+      </div>
+      <div id="cardsNote" class="muted small"></div>
+      <div id="cardsEmpty" class="empty muted"></div>
+      <div id="cardsList" class="list"></div>
+      <p class="muted tiny" data-i18n="c.disclaimer"></p>
+    </section>
+
+    <section id="overview" class="page padded" hidden>
+      <div class="tiles" id="tiles"></div>
+      <div class="columns2">
+        <div class="panel">
+          <h3 data-i18n="o.almost"></h3>
+          <div id="almostEmpty" class="muted small" data-i18n="o.almostEmpty" hidden></div>
+          <div id="almostList" class="list"></div>
+        </div>
+        <div class="panel">
+          <h3 data-i18n="o.mostPlayed"></h3>
+          <div id="playedList" class="list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="activity" class="page padded" hidden>
+      <div class="row">
+        <h2 class="grow" data-i18n="log.title"></h2>
+        <button id="logExport" class="native" data-i18n="log.export"></button>
+        <button id="logClear" class="native danger" data-i18n="log.clear"></button>
+      </div>
+      <div id="logEmpty" class="empty muted" data-i18n="log.empty" hidden></div>
+      <div id="logList" class="list"></div>
+    </section>
+
+    <section id="settings" class="page padded scroll" hidden>
+      <div class="settings">
+        <div class="panel">
+          <h3 data-i18n="set.appearance"></h3>
+          <label class="opt"><span data-i18n="header.language"></span><select id="lang"></select></label>
+          <label class="opt"><span data-i18n="set.theme"></span>
+            <select data-config="theme">
+              <option value="dark" data-i18n="set.theme.dark"></option>
+              <option value="light" data-i18n="set.theme.light"></option>
+              <option value="system" data-i18n="set.theme.system"></option>
+            </select>
+          </label>
+          <label class="opt"><span data-i18n="set.accent"></span><input type="color" data-config="accent" /></label>
+          <label class="opt"><span data-i18n="set.deck"></span><input type="checkbox" data-config="deck" /></label>
+          <p class="muted tiny" data-i18n="set.deckHelp"></p>
+        </div>
+        <div class="panel">
+          <h3 data-i18n="set.general"></h3>
+          <label class="opt"><span data-i18n="set.tray"></span><input type="checkbox" data-config="tray" /></label>
+          <label class="opt"><span data-i18n="set.openAtLogin"></span><input type="checkbox" data-config="openAtLogin" /></label>
+          <label class="opt"><span data-i18n="set.autoResume"></span><input type="checkbox" data-config="autoResume" /></label>
+          <label class="opt"><span data-i18n="set.notifications"></span><input type="checkbox" data-config="notifications" /></label>
+          <label class="opt"><span data-i18n="set.compactOnTop"></span><input type="checkbox" data-config="compactOnTop" /></label>
+          <label class="opt"><span data-i18n="set.updateCheck"></span><input type="checkbox" data-config="updateCheck" /></label>
+          <div class="opt"><span id="versionText" class="muted small"></span><button id="updateNow" class="native" data-i18n="up.check"></button></div>
+        </div>
+        <div class="panel">
+          <h3 data-i18n="set.sessions"></h3>
+          <label class="opt"><span data-i18n="set.maxConcurrent"></span><input type="number" min="0" max="32" data-config="maxConcurrent" /></label>
+          <label class="opt"><span data-i18n="set.rotation"></span><input type="checkbox" data-config="rotation" /></label>
+          <label class="opt"><span data-i18n="set.rotationMinutes"></span><input type="number" min="5" max="1440" data-config="rotationMinutes" /></label>
+          <label class="opt"><span data-i18n="set.schedule"></span><input type="checkbox" data-config="schedule" /></label>
+          <div class="opt"><span data-i18n="set.scheduleRange"></span>
+            <span class="row"><input type="time" data-config="scheduleFrom" /><input type="time" data-config="scheduleTo" /></span>
+          </div>
+          <label class="opt"><span data-i18n="set.stopAfter"></span><input type="number" min="0" max="1000" step="0.5" data-config="stopAfterHours" /></label>
+          <label class="opt"><span data-i18n="set.keepMinutes"></span><input type="number" min="5" max="600" data-config="keepRecentMinutes" /></label>
+          <p class="muted tiny" data-i18n="set.sessionsHelp"></p>
+        </div>
+        <div class="panel">
+          <h3 data-i18n="set.smart"></h3>
+          <label class="opt"><span data-i18n="set.pauseOnGame"></span><input type="checkbox" data-config="pauseOnGame" /></label>
+          <label class="opt"><span data-i18n="set.pauseOnBattery"></span><input type="checkbox" data-config="pauseOnBattery" /></label>
+          <label class="opt"><span data-i18n="set.pauseOnMetered"></span><input type="checkbox" data-config="pauseOnMetered" /></label>
+          <p class="muted tiny" data-i18n="set.smartHelp"></p>
+          <h3 data-i18n="tab.awards"></h3>
+          <label class="opt"><span data-i18n="set.autoQuery"></span><input type="checkbox" data-config="autoQuery" /></label>
+          <label class="opt"><span data-i18n="set.coherence"></span><input type="checkbox" data-config="coherence" /></label>
+        </div>
+        <div class="panel">
+          <h3 data-i18n="set.account"></h3>
+          <label class="opt"><span data-i18n="set.accountPick"></span><select id="account"></select></label>
+          <h3 data-i18n="set.integrations"></h3>
+          <label class="opt"><span data-i18n="set.suggestions"></span><input type="checkbox" data-config="suggestions" /></label>
+          <label class="opt"><span data-i18n="set.apiKey"></span><input type="password" class="field" data-config="webApiKey" autocomplete="off" /></label>
+          <div class="opt">
+            <button id="apiKeyLink" class="link" data-i18n="set.apiKeyGet"></button>
+            <span class="row"><span id="importSpin" class="spinner" hidden></span><button id="importOwned" class="native" data-i18n="set.importOwned"></button></span>
+          </div>
+          <p class="muted tiny" data-i18n="set.apiKeyHelp"></p>
+        </div>
+        <div class="panel">
+          <h3 data-i18n="set.remote"></h3>
+          <label class="opt"><span data-i18n="set.remoteOn"></span><input type="checkbox" data-config="remote" /></label>
+          <label class="opt"><span data-i18n="set.remotePort"></span><input type="number" min="1024" max="65535" data-config="remotePort" /></label>
+          <label class="opt"><span data-i18n="set.remotePassword"></span><input type="password" class="field" data-config="remotePassword" autocomplete="new-password" /></label>
+          <div id="remoteInfo" class="small"></div>
+          <p class="muted tiny" data-i18n="set.remoteHelp"></p>
+        </div>
+      </div>
+    </section>
+
     <dialog id="review">
       <h2 data-i18n="confirm.title"></h2>
       <div id="reviewGame" class="mint strong"></div>
       <div id="reviewList"></div>
+      <div id="gradual" class="gradual">
+        <label class="check"><input id="dripOn" type="checkbox" /> <span data-i18n="d.enable"></span></label>
+        <div id="dripOpts" class="stack" hidden>
+          <label class="opt"><span data-i18n="d.hours"></span><input id="dripHours" type="number" min="0.5" max="1440" step="0.5" value="24" /></label>
+          <label class="opt"><span data-i18n="d.order"></span>
+            <select id="dripOrder">
+              <option value="listed" data-i18n="d.order.listed"></option>
+              <option value="common" data-i18n="d.order.common"></option>
+              <option value="guide" data-i18n="d.order.guide"></option>
+            </select>
+          </label>
+          <textarea id="dripGuide" class="field" rows="4" data-i18n-ph="d.guideHint" hidden></textarea>
+          <label class="opt"><span data-i18n="d.minHours"></span><input id="dripMin" type="number" min="0" max="100000" step="0.5" value="0" /></label>
+          <p class="muted tiny" data-i18n="d.help"></p>
+        </div>
+      </div>
       <p class="muted" data-i18n="confirm.warning"></p>
       <div class="row">
         <span class="grow"></span>
@@ -229,6 +420,17 @@
       </div>
     </dialog>
 
+    <dialog id="palette">
+      <label class="search">
+        <span data-icon="command"></span>
+        <input id="paletteInput" type="text" spellcheck="false" data-i18n-ph="pal.hint" />
+      </label>
+      <div id="paletteList" class="list"></div>
+    </dialog>
+
     <script src="app.js"></script>
+    <script src="awards.js"></script>
+    <script src="pages.js"></script>
+    <script src="extras.js"></script>
   </body>
 </html>

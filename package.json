@@ -1,7 +1,7 @@
 {
   "name": "playmarco",
   "productName": "Playmarco",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "Cross-platform Steam playtime goals and achievement manager for macOS, Linux and Windows",
   "main": "src/main.js",
   "license": "MIT",
@@ -9,11 +9,12 @@
   "homepage": "https://github.com/thiagomiranda3/Playmarco",
   "scripts": {
     "start": "electron .",
-    "test": "node test/test.js",
+    "test": "node test/test.js && node test/fixture.test.js && node test/core.test.js && node test/locales.test.js",
     "dist": "electron-builder --mac --linux --win --publish never",
     "dist:mac": "electron-builder --mac --publish never",
     "dist:linux": "electron-builder --linux --publish never",
-    "dist:win": "electron-builder --win --publish never"
+    "dist:win": "electron-builder --win --publish never",
+    "test:ui": "node test/ui.js"
   },
   "dependencies": {
     "koffi": "^2.9.0"
@@ -61,8 +62,7 @@
             "x64"
           ]
         }
-      ],
-      "identity": null
+      ]
     },
     "linux": {
       "category": "Utility",
@@ -111,5 +111,8 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/thiagomiranda3/Playmarco.git"
+  },
+  "bin": {
+    "playmarco": "src/cli.js"
   }
 }

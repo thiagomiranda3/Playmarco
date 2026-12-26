@@ -122,8 +122,10 @@ class Session {
       logged(u) &&
       owner(apps, this.appID);
     if (!valid) {
+      // Cliente aberto mas sem login nos servidores: é temporário, vale tentar de novo.
+      const offline = !!u && !logged(u);
       this.stop();
-      throw new Problem('p.check');
+      throw new Problem(offline ? 'p.offline' : 'p.check');
     }
     this.poll = callbacks;
     this.online = logged;

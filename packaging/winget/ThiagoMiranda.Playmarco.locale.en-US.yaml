@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: ThiagoMiranda.Playmarco
+PackageVersion: 2.0.0
+PackageLocale: en-US
+Publisher: Thiago Miranda
+PublisherUrl: https://github.com/thiagomiranda3
+PublisherSupportUrl: https://github.com/thiagomiranda3/Playmarco/issues
+Author: Thiago Miranda
+PackageName: Playmarco
+PackageUrl: https://github.com/thiagomiranda3/Playmarco
+License: MIT
+LicenseUrl: https://github.com/thiagomiranda3/Playmarco/blob/main/LICENSE
+Copyright: Copyright (c) Thiago Miranda
+ShortDescription: Playtime goals and achievement management for your Steam library
+Description: |-
+  Playmarco reads the Steam installation on your computer, lets you set a total-hours goal for any
+  game and keeps a session open until the goal is reached. It also manages the achievements and
+  statistics of each game: unlock, lock, edit and reset. Everything runs locally and talks only to
+  the Steam client that is already running on your machine.
+Tags:
+- achievements
+- playtime
+- steam
+ReleaseNotesUrl: https://github.com/thiagomiranda3/Playmarco/releases/tag/v2.0.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

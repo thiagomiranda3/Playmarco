@@ -32,7 +32,8 @@ function problem(error, fallback) {
     : { code: fallback };
 }
 
-// Argumentos comuns dos auxiliares: conta única deste computador e processo pai vivo.
+// Argumentos comuns dos auxiliares: conta com dados neste computador e processo pai vivo.
+// A sessão da Steam ainda confere, ao conectar, se é essa a conta que está logada.
 function guard(account, parent, count) {
   const accounts = steam.accountIDs();
   return (
@@ -40,8 +41,7 @@ function guard(account, parent, count) {
     account !== null &&
     parent !== null &&
     parent === process.ppid &&
-    accounts.length === 1 &&
-    accounts[0] === account
+    accounts.includes(account)
   );
 }
 

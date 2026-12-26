@@ -1,0 +1,70 @@
+# Flatpak manifest: repackages the prebuilt Linux tar.gz, it does not build from source.
+# The prebuilt archive is x86_64 only.
+#
+# Sandbox caveat: Playmarco has to read the host Steam folder and talk to the running
+# Steam client. The finish-args below open ~/.steam (read-only), ~/.local/share/Steam
+# and the Flatpak Steam data folder, but the Steam client API also relies on shared
+# memory and process ids that the sandbox isolates, so reading the library should work
+# while playtime sessions and achievement changes may not work fully inside the sandbox.
+# Test against a real Steam client before submitting this anywhere.
+#
+# Version, URLs and sha256 values are rewritten by scripts/update-packaging.js; the
+# trailing "# name" comments on the sha256 lines are what the script looks for.
+app-id: io.github.thiagomiranda3.Playmarco
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '24.08'
+command: playmarco
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=~/.steam:ro
+  - --filesystem=~/.local/share/Steam
+  - --filesystem=~/.var/app/com.valvesoftware.Steam:ro
+  - --talk-name=org.freedesktop.Notifications
+modules:
+  - name: playmarco
+    buildsystem: simple
+    build-commands:
+      # "dest: app" below already dropped the archive's single top-level folder.
+      - mkdir -p /app/playmarco
+      - cp -a app/. /app/playmarco/
+      - chmod 755 /app/playmarco/playmarco
+      - install -Dm755 playmarco.sh /app/bin/playmarco
+      - install -Dm644 io.github.thiagomiranda3.Playmarco.desktop /app/share/applications/io.github.thiagomiranda3.Playmarco.desktop
+      - install -Dm644 io.github.thiagomiranda3.Playmarco.metainfo.xml /app/share/metainfo/io.github.thiagomiranda3.Playmarco.metainfo.xml
+      # Flatpak rejects icons larger than 512px and the repository icon is 1024px.
+      # The SDK has no raster resizer, so scale it through a one-image SVG.
+      - rsvg-convert -w 512 -h 512 icon.svg -o icon-512.png
+      - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/io.github.thiagomiranda3.Playmarco.png
+    sources:
+      - type: archive
+        url: https://github.com/thiagomiranda3/Playmarco/releases/download/v2.0.0/Playmarco-2.0.0-linux-x64.tar.gz
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000 # tarball
+        dest: app
+        strip-components: 1
+      - type: file
+        url: https://raw.githubusercontent.com/thiagomiranda3/Playmarco/v2.0.0/build/icon.png
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000 # icon
+        dest-filename: icon.png
+      - type: file
+        path: io.github.thiagomiranda3.Playmarco.desktop
+      - type: file
+        path: io.github.thiagomiranda3.Playmarco.metainfo.xml
+      - type: inline
+        dest-filename: icon.svg
+        contents: |
+          <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+            <image width="1024" height="1024" xlink:href="icon.png"/>
+          </svg>
+      - type: script
+        dest-filename: playmarco.sh
+        commands:
+          - export TMPDIR="$XDG_RUNTIME_DIR/app/$FLATPAK_ID"
+          - exec zypak-wrapper /app/playmarco/playmarco "$@"

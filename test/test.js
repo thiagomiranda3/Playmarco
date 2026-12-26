@@ -10,7 +10,7 @@ const { Session, SteamAwards } = require('../src/core/steamapi');
   assert.strictEqual(steam.target('1,5'), 5400);
   assert.strictEqual(steam.target('2.25'), 8100);
   for (const bad of ['0', '-1', 'abc', '', '1.2345']) assert.strictEqual(steam.target(bad), null);
-  assert.strictEqual(steam.normalize('dArK sôuls™: II'), 'darksoulstmii');
+  assert.strictEqual(steam.normalize('dArK sôuls™: II'), 'darksoulsii');
 
   // Estatísticas: inteiros, decimais, limite de 32 bits, só incremento e protegidas.
   const int = { kind: 'int', value: 5, incrementOnly: true, protected: false };

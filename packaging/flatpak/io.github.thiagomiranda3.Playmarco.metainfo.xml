@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.thiagomiranda3.Playmarco</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Playmarco</name>
+  <summary>Playtime goals and achievement management for your Steam library</summary>
+  <developer id="io.github.thiagomiranda3">
+    <name>Thiago Miranda</name>
+  </developer>
+  <description>
+    <p>
+      Playmarco reads the Steam installation on your computer, lets you set a total-hours goal
+      for any game and keeps a session open until the goal is reached. A second tab manages the
+      achievements and statistics of each game: unlock, lock, edit and reset.
+    </p>
+    <p>
+      Everything runs locally: no account, no server, no telemetry. Playmarco talks to the Steam
+      client that is already running on your machine.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.thiagomiranda3.Playmarco.desktop</launchable>
+  <url type="homepage">https://github.com/thiagomiranda3/Playmarco</url>
+  <url type="bugtracker">https://github.com/thiagomiranda3/Playmarco/issues</url>
+  <url type="vcs-browser">https://github.com/thiagomiranda3/Playmarco</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Library and playtime goals</caption>
+      <image>https://raw.githubusercontent.com/thiagomiranda3/Playmarco/main/docs/screenshots/hours.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Achievements of a game with filters and bulk actions</caption>
+      <image>https://raw.githubusercontent.com/thiagomiranda3/Playmarco/main/docs/screenshots/achievements.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Editable statistics of a game</caption>
+      <image>https://raw.githubusercontent.com/thiagomiranda3/Playmarco/main/docs/screenshots/statistics.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="2.0.0" date="2026-12-26"/>
+  </releases>
+</component>

@@ -167,15 +167,15 @@ function accountIDs() {
     .filter((id) => id !== null && exists(configPath(id)));
 }
 
-// Tempo de jogo, em segundos, por AppID.
-function times(user) {
+// Tempo de jogo (segundos) e último uso (segundos Unix) por AppID.
+function playInfo(user) {
+  const info = { times: {}, last: {} };
   let source;
   try {
     source = fs.readFileSync(configPath(user), 'utf8');
   } catch {
-    return {};
+    return info;
   }
-  const result = {};
   const stack = [];
   let pending = '';
   for (const line of source.split(/\r\n|\r|\n/)) {
@@ -192,18 +192,76 @@ function times(user) {
     const parts = row.split('"');
     if (parts.length < 3) continue;
     pending = parts[1];
-    if (pending !== 'Playtime' || parts.length < 5 || stack.length < 2) continue;
+    if ((pending !== 'Playtime' && pending !== 'LastPlayed') || parts.length < 5 || stack.length < 2) continue;
     if (stack[stack.length - 2].toLowerCase() !== 'apps') continue;
     const id = toID(stack[stack.length - 1]);
     if (id === null || !/^\d+$/.test(parts[3])) continue;
-    const min = Number(parts[3]);
-    if (min < 100000000) result[id] = min * 60;
+    const n = Number(parts[3]);
+    if (pending === 'LastPlayed') info.last[id] = n;
+    else if (n < 100000000) info.times[id] = n * 60;
   }
-  return result;
+  return info;
+}
+
+// Tempo de jogo, em segundos, por AppID.
+function times(user) {
+  return playInfo(user).times;
+}
+
+const ID64_BASE = 76561197960265728n;
+
+// Contas com dados neste computador: nome exibido e qual entrou por último.
+function accounts() {
+  const names = new Map();
+  try {
+    const text = fs.readFileSync(path.join(root, 'config', 'loginusers.vdf'), 'utf8');
+    let current = null;
+    for (const line of text.split(/\r\n|\r|\n/)) {
+      const parts = line.trim().split('"');
+      if (parts.length === 3 && /^\d{17}$/.test(parts[1])) {
+        current = { id: Number(BigInt(parts[1]) - ID64_BASE), name: '', recent: false, stamp: 0 };
+        names.set(current.id, current);
+      } else if (current && parts.length >= 5) {
+        if (parts[1] === 'PersonaName') current.name = parts[3];
+        if (parts[1] === 'MostRecent') current.recent = parts[3] === '1';
+        if (parts[1].toLowerCase() === 'timestamp') current.stamp = Number(parts[3]) || 0;
+      }
+    }
+  } catch {}
+  return accountIDs()
+    .map((id) => {
+      const known = names.get(id);
+      return {
+        id,
+        id64: String(BigInt(id) + ID64_BASE),
+        name: (known && known.name) || String(id),
+        recent: !!(known && known.recent),
+        stamp: known ? known.stamp : 0,
+      };
+    })
+    .sort((a, b) => Number(b.recent) - Number(a.recent) || b.stamp - a.stamp);
+}
+
+// Coleções criadas no cliente Steam (categorias da biblioteca).
+function collections(user) {
+  const list = [];
+  try {
+    const file = path.join(root, 'userdata', String(user), 'config', 'cloudstorage', 'cloud-storage-namespace-1.json');
+    for (const entry of JSON.parse(fs.readFileSync(file, 'utf8'))) {
+      const [key, data] = Array.isArray(entry) ? entry : [];
+      if (!String(key).startsWith('user-collections.') || !data || data.is_deleted || !data.value) continue;
+      const value = JSON.parse(data.value);
+      const apps = (value.added || []).map(Number).filter((n) => toID(n) !== null);
+      if (value.id === 'hidden' || !value.name || apps.length === 0) continue;
+      list.push({ id: String(value.id), name: String(value.name), apps });
+    }
+  } catch {}
+  return list.sort((a, b) => collator.compare(a.name, b.name));
 }
 
 function normalize(s) {
   return String(s)
+    .replace(/[\u2122\u00ae\u2120\u00a9]/g, '')
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
     .toLowerCase()
@@ -383,7 +441,7 @@ class KVNode {
     if (n.kind === 7 || n.kind === 10) return Number(n.text);
     const raw = Number(n.text) >>> 0;
     if (n.kind === 3 || (float && n.kind !== 2)) return bitsToFloat(raw);
-    return float ? raw | 0 : raw | 0;
+    return raw | 0;
   }
   localized(key, languages) {
     const node = this.get(key);
@@ -457,10 +515,23 @@ const STEAM_LANGUAGES = {
   'pt-BR': ['brazilian', 'portuguese', 'english'],
   en: ['english'],
   es: ['spanish', 'latam', 'english'],
+  fr: ['french', 'english'],
+  de: ['german', 'english'],
+  ru: ['russian', 'english'],
+  'zh-CN': ['schinese', 'tchinese', 'english'],
 };
 
 function steamLanguages(lang) {
   return STEAM_LANGUAGES[lang] || ['english'];
+}
+
+// Conquista ligada a uma estatística: { stat, max } quando a regra é "valor da estatística".
+function progressOf(field) {
+  const p = field.get('progress');
+  const value = p && p.get('value');
+  if (!value || value.value('operation').toLowerCase() !== 'statvalue' || !value.value('operand1')) return null;
+  const max = p.number('max_val', false, null);
+  return max === null ? null : { stat: value.value('operand1'), max };
 }
 
 const byNumber = (a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0);
@@ -500,6 +571,7 @@ function localAwards(app, account, lang) {
         icon: display ? display.value('icon') : '',
         iconGray: display ? display.value('icon_gray') : '',
         unlockTime: times ? Number(times.value(bit)) || 0 : 0,
+        progress: progressOf(field),
         earned: ((value >>> index) & 1) === 1,
         protected: restricted,
         hidden: !!display && display.value('hidden') === '1',
@@ -614,6 +686,9 @@ module.exports = {
   apiLibraries,
   toID,
   accountIDs,
+  accounts,
+  playInfo,
+  collections,
   times,
   normalize,
   matches,

@@ -1,0 +1,48 @@
+# Maintainer: Thiago Miranda <https://github.com/thiagomiranda3>
+#
+# Version and checksums are rewritten by scripts/update-packaging.js; the
+# trailing "# name" comments in sha256sums are what the script looks for.
+
+pkgname=playmarco-bin
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Playtime goals and achievement management for your Steam library"
+arch=('x86_64')
+url="https://github.com/thiagomiranda3/Playmarco"
+license=('MIT')
+depends=('alsa-lib' 'at-spi2-core' 'gtk3' 'libnotify' 'libxss' 'libxtst' 'nss' 'xdg-utils')
+optdepends=('steam: the Steam client Playmarco talks to')
+provides=('playmarco')
+conflicts=('playmarco')
+options=('!strip')
+_tarball="Playmarco-${pkgver}-linux-x64.tar.gz"
+source=(
+  "${_tarball}::${url}/releases/download/v${pkgver}/${_tarball}"
+  "playmarco-${pkgver}.png::https://raw.githubusercontent.com/thiagomiranda3/Playmarco/v${pkgver}/build/icon.png"
+  "playmarco-${pkgver}-LICENSE::https://raw.githubusercontent.com/thiagomiranda3/Playmarco/v${pkgver}/LICENSE"
+  "playmarco.desktop"
+)
+noextract=("${_tarball}")
+sha256sums=(
+  '0000000000000000000000000000000000000000000000000000000000000000' # tarball
+  '0000000000000000000000000000000000000000000000000000000000000000' # icon
+  '0000000000000000000000000000000000000000000000000000000000000000' # license
+  '0000000000000000000000000000000000000000000000000000000000000000' # desktop
+)
+
+package() {
+  # The archive holds one top-level folder (Playmarco-<version>-linux-x64);
+  # strip it so the layout below does not depend on its name.
+  install -d "${pkgdir}/opt/playmarco"
+  tar -xzf "${srcdir}/${_tarball}" -C "${pkgdir}/opt/playmarco" --strip-components=1 --no-same-owner
+  chmod 755 "${pkgdir}/opt/playmarco/playmarco"
+  # Electron's setuid sandbox helper, used when unprivileged user namespaces are off.
+  chmod 4755 "${pkgdir}/opt/playmarco/chrome-sandbox"
+
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/playmarco/playmarco "${pkgdir}/usr/bin/playmarco"
+
+  install -Dm644 "${srcdir}/playmarco.desktop" "${pkgdir}/usr/share/applications/playmarco.desktop"
+  install -Dm644 "${srcdir}/playmarco-${pkgver}.png" "${pkgdir}/usr/share/pixmaps/playmarco.png"
+  install -Dm644 "${srcdir}/playmarco-${pkgver}-LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

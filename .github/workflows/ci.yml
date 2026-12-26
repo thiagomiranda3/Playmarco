@@ -24,4 +24,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - name: Core tests
+        run: npm test
+      # Opens the real app on a fake Steam installation and walks through every screen.
+      - name: Interface test (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run test:ui
+      - name: Interface test
+        if: runner.os != 'Linux'
+        run: npm run test:ui

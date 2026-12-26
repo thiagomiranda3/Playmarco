@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Playmarco
+Comment=Playtime goals and achievement management for your Steam library
+Exec=playmarco %U
+Icon=io.github.thiagomiranda3.Playmarco
+Terminal=false
+Categories=Utility;
+StartupWMClass=Playmarco
